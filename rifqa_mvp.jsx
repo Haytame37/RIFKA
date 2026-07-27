@@ -3,6 +3,7 @@ import { Users, Navigation, RadioTower, Compass, MapPin, Bell, Wifi, WifiOff, Lo
 import { db, auth, signInAnonymously, onAuthStateChanged, doc, setDoc, onSnapshot, collection, serverTimestamp } from "./firebase.js";
 import { useGeoLocation, xyToLatLng, haversineKm, bearingDeg } from "./useGeoLocation.js";
 import RealMap from "./RealMap.jsx";
+import TacticalRadar from "./TacticalRadar.jsx";
 import RegroupBanner from "./RegroupBanner.jsx";
 import QRModal from "./QRModal.jsx";
 
@@ -42,6 +43,7 @@ function simulatedXY(t) {
 export default function Rifqa({ sessionId = "demo-session", userName = "You" }) {
   useInjectFonts();
   const [mode, setMode] = useState("gps");
+  const [viewType, setViewType] = useState("map"); // "map" | "radar"
   const [suggestion, setSuggestion] = useState(null);
   const [fbStatus, setFbStatus] = useState("connecting");
   const [fbMsg, setFbMsg] = useState("Connexion…");
@@ -82,7 +84,7 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
         uid, name: userName, isBot: false, color: "#EFC26B",
         x: parseFloat((45 + Math.sin(t * 0.4) * 4).toFixed(2)),
         y: parseFloat((48 + Math.cos(t * 0.35) * 4).toFixed(2)),
-        lat: geo.lat, lng: geo.lng,
+        lat: geo.lat, lng: geo.lng, accuracy: geo.accuracy,
         gpsLive: geo.status === "live",
         online: true, updatedAt: serverTimestamp(),
       }, { merge: true }).catch(console.error);
@@ -213,52 +215,49 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1.55fr 1fr", gap: 18 }}>
-        {/* Map / Radar */}
+        {/* Map / Radar Container */}
         <div style={{ background: PANEL, border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, minHeight: 380 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-            {isMedina ? <Compass size={15} color={accentBright} /> : <MapPin size={15} color={accentBright} />}
-            <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: SAND_DIM, letterSpacing: "0.06em" }}>
-              {isMedina ? "RELATIVE PROXIMITY — NO SATELLITE FIX" : "LIVE POSITIONS · FIRESTORE"}
-            </span>
-            {fbStatus === "online" && <span style={{ width: 7, height: 7, borderRadius: "50%", background: GREEN, marginLeft: "auto", animation: "pulse 1.8s infinite", flexShrink: 0 }} />}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {viewType === "radar" ? <Compass size={15} color={accentBright} /> : <MapPin size={15} color={accentBright} />}
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: SAND_DIM, letterSpacing: "0.06em" }}>
+                {viewType === "radar" ? "RADAR DE PROXIMITÉ (TACTIQUE)" : "CARTE SATELLITE (TEMPS RÉEL)"}
+              </span>
+              {fbStatus === "online" && <span style={{ width: 7, height: 7, borderRadius: "50%", background: GREEN, animation: "pulse 1.8s infinite", flexShrink: 0 }} />}
+            </div>
+
+            {/* View Switcher Tabs */}
+            <div style={{ display: "flex", background: PANEL2, borderRadius: 8, padding: 3, border: `1px solid ${LINE}` }}>
+              <button
+                onClick={() => setViewType("map")}
+                style={{
+                  background: viewType === "map" ? LANTERN : "transparent",
+                  color: viewType === "map" ? "#1C1410" : SAND_DIM,
+                  border: "none", borderRadius: 6, padding: "4px 10px", fontSize: 11,
+                  fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4
+                }}
+              >
+                🛰️ Carte
+              </button>
+              <button
+                onClick={() => setViewType("radar")}
+                style={{
+                  background: viewType === "radar" ? LANTERN : "transparent",
+                  color: viewType === "radar" ? "#1C1410" : SAND_DIM,
+                  border: "none", borderRadius: 6, padding: "4px 10px", fontSize: 11,
+                  fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4
+                }}
+              >
+                📡 Radar 360°
+              </button>
+            </div>
           </div>
 
-          {/* GPS Mode — Real Leaflet Map */}
-          {!isMedina ? (
+          {/* Main Map or Tactical Radar view */}
+          {viewType === "map" ? (
             <RealMap members={members} suggestion={suggestion} />
-
-          /* Medina Radar */
           ) : (
-            <svg viewBox="0 0 100 100" style={{ width: "100%", height: 340 }}>
-              {[12, 24, 36].map((r) => <circle key={r} cx="50" cy="50" r={r} fill="none" stroke={LINE} strokeWidth="0.35" />)}
-              {Array.from({ length: 16 }).map((_, i) => {
-                const a = (i / 16) * 2 * Math.PI;
-                return <line key={i} x1={50+Math.cos(a)*37} y1={50+Math.sin(a)*37} x2={50+Math.cos(a)*39.5} y2={50+Math.sin(a)*39.5} stroke={SAND_FAINT} strokeWidth="0.4" />;
-              })}
-              {/* range labels */}
-              <text x="50" y="37" textAnchor="middle" fontSize="2.2" fill={SAND_FAINT} fontFamily="IBM Plex Mono">~200m</text>
-              <text x="50" y="25" textAnchor="middle" fontSize="2.2" fill={SAND_FAINT} fontFamily="IBM Plex Mono">~450m</text>
-              <text x="50" y="13" textAnchor="middle" fontSize="2.2" fill={SAND_FAINT} fontFamily="IBM Plex Mono">~640m</text>
-              <circle cx="50" cy="50" r="5" fill={LANTERN_BRIGHT} fillOpacity="0.15" />
-              <circle cx="50" cy="50" r="3.6" fill={LANTERN_BRIGHT} stroke={BG} strokeWidth="0.7" />
-              <text x="50" y="45.5" textAnchor="middle" fontSize="3.4" fill={SAND} fontFamily="Inter" fontWeight="600">You</text>
-              {geo.status === "live" && <text x="50" y="57" textAnchor="middle" fontSize="2.3" fill={GREEN} fontFamily="IBM Plex Mono">GPS LIVE</text>}
-              {members.filter((m) => !m.isYou).map((m) => {
-                const { distance, angle } = getMedinaData(m);
-                const r = distance * 36;
-                const a = (angle * Math.PI) / 180;
-                const mx = 50 + Math.cos(a) * r;
-                const my = 50 + Math.sin(a) * r;
-                return (
-                  <g key={m.id}>
-                    <line x1="50" y1="50" x2={mx} y2={my} stroke={m.color} strokeOpacity="0.2" strokeWidth="0.4" />
-                    <circle cx={mx} cy={my} r="2.6" fill={m.color} stroke={BG} strokeWidth="0.6" />
-                    <text x={mx} y={my - 4.2} textAnchor="middle" fontSize="3.2" fill={SAND} fontFamily="Inter">{m.name}</text>
-                  </g>
-                );
-              })}
-              {suggestion && <text x="50" y="97" textAnchor="middle" fontSize="3" fill={LANTERN_BRIGHT} fontFamily="Inter" fontWeight="600">Meet at: {suggestion.name}</text>}
-            </svg>
+            <TacticalRadar members={members} />
           )}
 
           <div style={{ marginTop: 8, fontSize: 11, color: SAND_FAINT, fontStyle: "italic", borderTop: `1px solid ${LINE}`, paddingTop: 10 }}>

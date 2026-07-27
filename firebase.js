@@ -1,0 +1,22 @@
+import { initializeApp } from "firebase/app";
+import { getFirestore, doc, setDoc, onSnapshot, collection, serverTimestamp } from "firebase/firestore";
+import { getAuth, signInAnonymously, onAuthStateChanged } from "firebase/auth";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBbvvPccMUEnL9kS3RTn0TFWzzcuiTyJz0",
+  authDomain: "rifka-demo.firebaseapp.com",
+  projectId: "rifka-demo",
+  storageBucket: "rifka-demo.firebasestorage.app",
+  messagingSenderId: "827234412551",
+  appId: "1:827234412551:web:edd0bb20db3e933b5fe2a2"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+export {
+  db, auth,
+  signInAnonymously, onAuthStateChanged,
+  doc, setDoc, onSnapshot, collection, serverTimestamp
+};

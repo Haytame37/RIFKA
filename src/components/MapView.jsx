@@ -31,6 +31,7 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
   const suggMarkerRef = useRef(null);
   const propMarkersRef = useRef({});
   const tempMarkerRef = useRef(null);
+  const routePolylinesRef = useRef({});
   const hasFittedRef = useRef(false);
   const lastPannedMPRef = useRef(null);
 
@@ -250,6 +251,92 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
     }
   }, [proposals, meetingPoint, myUid, onVote]);
 
+  // ── OSRM Pedestrian Turn-by-Turn Routing (avoiding walls/obstacles) ────────
+  const [myRouteInfo, setMyRouteInfo] = useState(null);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!meetingPoint || !meetingPoint.lat || !meetingPoint.lng || meetingPoint.cleared) {
+      Object.keys(routePolylinesRef.current).forEach(id => {
+        routePolylinesRef.current[id].remove();
+        delete routePolylinesRef.current[id];
+      });
+      setMyRouteInfo(null);
+      return;
+    }
+
+    const { lat: destLat, lng: destLng } = meetingPoint;
+    const activeMemberIds = new Set(members.map(m => m.id));
+
+    // Remove routes for members who left
+    Object.keys(routePolylinesRef.current).forEach(id => {
+      if (!activeMemberIds.has(id)) {
+        routePolylinesRef.current[id].remove();
+        delete routePolylinesRef.current[id];
+      }
+    });
+
+    members.forEach(async (m) => {
+      if (!m.lat || !m.lng) return;
+
+      const url = `https://router.project-osrm.org/route/v1/foot/${m.lng},${m.lat};${destLng},${destLat}?overview=full&geometries=geojson`;
+
+      let latLngs = [];
+      let tooltipText = `🚶 ${m.isYou ? "Votre itinéraire" : m.name}`;
+
+      try {
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.routes && data.routes[0]) {
+            const r = data.routes[0];
+            latLngs = r.geometry.coordinates.map(c => [c[1], c[0]]);
+            const distM = Math.round(r.distance);
+            const distStr = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${distM} m`;
+            const durMin = Math.max(1, Math.round(r.duration / 60));
+            tooltipText = `🚶 ${m.isYou ? "Vous" : m.name} : ${distStr} (${durMin} min à pied)`;
+
+            if (m.isYou) {
+              setMyRouteInfo(`${distStr} • ${durMin} min à pied`);
+            }
+          }
+        }
+      } catch (_) {}
+
+      // Fallback straight line if OSRM is unreachable
+      if (latLngs.length === 0) {
+        latLngs = [[m.lat, m.lng], [destLat, destLng]];
+      }
+
+      const style = {
+        color: m.isYou ? "#6366F1" : (m.color || "#8B5CF6"),
+        weight: m.isYou ? 6 : 4,
+        opacity: m.isYou ? 0.9 : 0.6,
+        dashArray: m.isYou ? null : "6, 8",
+        lineCap: "round",
+        lineJoin: "round",
+      };
+
+      if (routePolylinesRef.current[m.id]) {
+        routePolylinesRef.current[m.id].setLatLngs(latLngs);
+        routePolylinesRef.current[m.id].setTooltipContent(tooltipText);
+        routePolylinesRef.current[m.id].setStyle(style);
+      } else {
+        const poly = L.polyline(latLngs, style)
+          .bindTooltip(tooltipText, {
+            permanent: m.isYou,
+            direction: "center",
+            className: m.isYou ? "rifqa-tooltip rifqa-rdv-tooltip" : "rifqa-tooltip"
+          })
+          .addTo(map);
+
+        routePolylinesRef.current[m.id] = poly;
+      }
+    });
+  }, [members, meetingPoint]);
+
   // ── Temporary selection marker during RDV selection ────────────────────────
   useEffect(() => {
     const map = mapRef.current;
@@ -321,26 +408,30 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
           style={{
             position: "absolute", top: 80, left: "50%", transform: "translateX(-50%)",
             zIndex: 800, cursor: "pointer",
-            background: "linear-gradient(135deg, rgba(99,102,241,0.95), rgba(139,92,246,0.95))",
-            backdropFilter: "blur(10px)",
-            border: "1px solid rgba(255,255,255,0.2)",
-            borderRadius: 20, padding: "8px 18px",
-            display: "flex", alignItems: "center", gap: 8,
-            boxShadow: "0 4px 24px rgba(99,102,241,0.5)",
+            background: "linear-gradient(135deg, rgba(15, 18, 30, 0.95), rgba(99, 102, 241, 0.95))",
+            backdropFilter: "blur(14px)",
+            border: "1px solid rgba(255,255,255,0.25)",
+            borderRadius: 22, padding: "8px 20px",
+            display: "flex", alignItems: "center", gap: 10,
+            boxShadow: "0 8px 30px rgba(0,0,0,0.6), 0 0 20px rgba(99,102,241,0.4)",
             animation: "ping-enter 0.35s cubic-bezier(0.22,1,0.36,1)",
-            whiteSpace: "nowrap", maxWidth: "80vw",
+            whiteSpace: "nowrap", maxWidth: "90vw",
           }}
         >
-          <span style={{ fontSize: 16 }}>📍</span>
+          <span style={{ fontSize: 18 }}>📍</span>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 12, color: "white", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <div style={{ fontWeight: 800, fontSize: 13, color: "white", overflow: "hidden", textOverflow: "ellipsis" }}>
               RDV : {meetingPoint.name}
             </div>
-            {meetingPoint.setBy && (
-              <div style={{ fontSize: 10, color: "rgba(255,255,255,0.7)" }}>Défini par {meetingPoint.setBy}</div>
+            {myRouteInfo && (
+              <div style={{ fontSize: 11, color: "#A5B4FC", fontWeight: 700, display: "flex", alignItems: "center", gap: 4, marginTop: 1 }}>
+                <span>🚶 Votre trajet :</span> {myRouteInfo}
+              </div>
             )}
           </div>
-          <span style={{ fontSize: 11, color: "rgba(255,255,255,0.6)", marginLeft: 4 }}>Centrer ›</span>
+          <span style={{ fontSize: 11, background: "rgba(255,255,255,0.15)", padding: "4px 8px", borderRadius: 10, color: "white", fontWeight: 700, marginLeft: 4 }}>
+            Centrer ›
+          </span>
         </div>
       )}
 

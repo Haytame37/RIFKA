@@ -180,7 +180,6 @@ export default function App({ sessionId, userName, onLeave }) {
   const [regroupAlert, setRegroupAlert] = useState(null);
   const [pingToast, setPingToast] = useState(null);
   const [meetingPoint, setMeetingPoint] = useState(null);
-  const [proposals, setProposals] = useState([]);
   const [isPickingRDV, setIsPickingRDV] = useState(false);
   const [tempRDVPoint, setTempRDVPoint] = useState(null);
   const [viewMode, setViewMode] = useState("map");
@@ -275,26 +274,13 @@ export default function App({ sessionId, userName, onLeave }) {
     return unsub;
   }, [sessionId]);
 
-  // ── Meeting Proposals listener (Multi-RDV + Voting system) ────────────────
+  // ── Single Group Meeting Point Listener ────────────────────────────────────
   useEffect(() => {
     if (!sessionId) return;
-    const ref = collection(db, "sessions", sessionId, "proposals");
+    const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
     const unsub = onSnapshot(ref, (snap) => {
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setProposals(list);
-
-      // Compute leader proposal (most votes)
-      if (list.length > 0) {
-        const sorted = [...list].sort((a, b) => ((b.votes?.length || 0) - (a.votes?.length || 0)));
-        const leader = sorted[0];
-        setMeetingPoint({
-          lat: leader.lat,
-          lng: leader.lng,
-          name: leader.name,
-          setBy: leader.proposedBy,
-          votesCount: leader.votes?.length || 0,
-          proposalId: leader.id,
-        });
+      if (snap.exists() && snap.data()?.active) {
+        setMeetingPoint(snap.data());
       } else {
         setMeetingPoint(null);
       }
@@ -340,49 +326,35 @@ export default function App({ sessionId, userName, onLeave }) {
     }).catch(console.error);
   }
 
-  async function handleAddProposal(place) {
+  async function handleSetMeetingPoint(place) {
     const uid = myUid.current;
     if (!uid) return;
     try {
-      await addDoc(collection(db, "sessions", sessionId, "proposals"), {
+      const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
+      await setDoc(ref, {
+        active: true,
         lat: place.lat,
         lng: place.lng,
         name: place.name ?? place.displayName ?? "Point de RDV",
-        proposedBy: userName,
-        proposedByUid: uid,
-        votes: [uid],
-        createdAt: serverTimestamp(),
+        setBy: userName,
+        setByUid: uid,
+        updatedAt: serverTimestamp(),
       });
+      setPingToast(`📍 RDV du groupe fixé à "${place.name ?? "Point de RDV"}"`);
     } catch (e) {
-      console.error("Error adding proposal:", e);
+      console.error("Error setting meeting point:", e);
     }
     setIsPickingRDV(false);
     setTempRDVPoint(null);
   }
 
-  async function handleToggleVote(proposalId) {
-    const uid = myUid.current;
-    if (!uid) return;
-    const prop = proposals.find(p => p.id === proposalId);
-    if (!prop) return;
-    const hasVoted = prop.votes?.includes(uid);
-    const ref = doc(db, "sessions", sessionId, "proposals", proposalId);
+  async function handleClearMeetingPoint() {
     try {
-      if (hasVoted) {
-        await updateDoc(ref, { votes: arrayRemove(uid) });
-      } else {
-        await updateDoc(ref, { votes: arrayUnion(uid) });
-      }
+      const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
+      await setDoc(ref, { active: false }, { merge: true });
+      setPingToast("📍 Point de RDV retiré");
     } catch (e) {
-      console.error("Error toggling vote:", e);
-    }
-  }
-
-  async function handleDeleteProposal(proposalId) {
-    try {
-      await deleteDoc(doc(db, "sessions", sessionId, "proposals", proposalId));
-    } catch (e) {
-      console.error("Error deleting proposal:", e);
+      console.error("Error clearing meeting point:", e);
     }
   }
 
@@ -559,14 +531,12 @@ export default function App({ sessionId, userName, onLeave }) {
         <MapView
           members={members}
           meetingPoint={meetingPoint}
-          proposals={proposals}
           myUid={myUid.current}
           isPickingRDV={isPickingRDV}
           tempRDVPoint={tempRDVPoint}
           strayMemberIds={strayMemberIds}
           viewMode={viewMode}
           onMapClick={handleMapClickForRDV}
-          onVote={handleToggleVote}
         />
       </div>
       <div style={{
@@ -640,15 +610,12 @@ export default function App({ sessionId, userName, onLeave }) {
           geoAccuracy={geo.accuracy}
           sessionId={sessionId}
           meetingPoint={meetingPoint}
-          proposals={proposals}
           myUid={myUid.current}
           onPing={sendPing}
           onRegroup={triggerRegroup}
           onInvite={() => setShowInvite(true)}
           onSetMeetingPoint={() => setIsPickingRDV(true)}
-          onVote={handleToggleVote}
-          onDeleteProposal={handleDeleteProposal}
-          onClearMeetingPoint={clearMeetingPoint}
+          onClearMeetingPoint={handleClearMeetingPoint}
           onLeave={handleExplicitLeave}
         />
       )}
@@ -658,7 +625,7 @@ export default function App({ sessionId, userName, onLeave }) {
         <RDVPickerBar
           tempPoint={tempRDVPoint}
           onSelectSearchResult={p => setTempRDVPoint(p)}
-          onConfirm={handleAddProposal}
+          onConfirm={handleSetMeetingPoint}
           onCancel={() => { setIsPickingRDV(false); setTempRDVPoint(null); }}
         />
       )}

@@ -384,7 +384,7 @@ export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfir
               onMouseEnter={e => { if (tempPoint) e.currentTarget.style.transform = "scale(1.02)"; }}
               onMouseLeave={e => { if (tempPoint) e.currentTarget.style.transform = "scale(1)"; }}
             >
-              <span>🚀</span> Proposer ce RDV
+              <span>📍</span> Valider le RDV du Groupe
             </button>
           </div>
         </div>

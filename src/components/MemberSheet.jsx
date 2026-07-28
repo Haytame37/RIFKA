@@ -38,7 +38,7 @@ function Avatar({ name, color, size = 44, isYou }) {
 
 export default function MemberSheet({
   members, you, geoStatus, geoAccuracy, onPing, onRegroup, onInvite,
-  meetingPoint, proposals = [], myUid, onSetMeetingPoint, onVote, onDeleteProposal, onClearMeetingPoint, sessionId, onLeave
+  meetingPoint, myUid, onSetMeetingPoint, onClearMeetingPoint, sessionId, onLeave
 }) {
   const [open, setOpen] = useState(true);
   const [pinging, setPinging] = useState({});
@@ -50,8 +50,6 @@ export default function MemberSheet({
     if (onPing) onPing(m.id);
     setTimeout(() => setPinging(p => ({ ...p, [m.id]: false })), 3000);
   }
-
-  const sheetHeight = open ? "auto" : "72px";
 
   return (
     <div style={{
@@ -80,9 +78,9 @@ export default function MemberSheet({
           <span style={{ fontSize: 13, fontWeight: 800, color: "white" }}>
             {members.length} membre{members.length > 1 ? "s" : ""} en ligne
           </span>
-          {proposals.length > 0 && (
-            <span style={{ fontSize: 11, background: "rgba(99,102,241,0.25)", color: "#A5B4FC", padding: "2px 8px", borderRadius: 10, fontWeight: 700 }}>
-              {proposals.length} RDV proposé{proposals.length > 1 ? "s" : ""}
+          {meetingPoint && (
+            <span style={{ fontSize: 11, background: "rgba(16,185,129,0.25)", color: "#10B981", padding: "2px 8px", borderRadius: 10, fontWeight: 700 }}>
+              📍 RDV Actif
             </span>
           )}
         </div>
@@ -121,81 +119,61 @@ export default function MemberSheet({
             <ActionBtn icon="🚪" label="Quitter" onClick={onLeave} />
           </div>
 
-          {/* 🗳️ Group RDV Proposals List & Voting */}
-          {proposals.length > 0 && (
-            <div style={{ margin: "0 20px 14px", display: "flex", flexDirection: "column", gap: 8, flexShrink: 0 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: "#A5B4FC", textTransform: "uppercase", letterSpacing: "0.04em", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span>🗳️ Propositions de RDV ({proposals.length})</span>
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", fontWeight: 500 }}>Votez pour votre favori</span>
+          {/* 📍 Active Group RDV Status Card */}
+          <div style={{ margin: "0 20px 14px", flexShrink: 0 }}>
+            {meetingPoint ? (
+              <div style={{
+                padding: "12px 14px", borderRadius: 16,
+                background: "linear-gradient(135deg, rgba(99,102,241,0.2), rgba(139,92,246,0.15))",
+                border: "1px solid rgba(99,102,241,0.4)",
+                display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10
+              }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 10, fontWeight: 800, color: "#A5B4FC", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 2 }}>
+                    📍 Point de RDV du Groupe
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 14, color: "white", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {meetingPoint.name || "Point de rassemblement"}
+                  </div>
+                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 2 }}>
+                    Défini par {meetingPoint.setBy || "un membre"}
+                  </div>
+                </div>
+
+                {onClearMeetingPoint && (
+                  <button
+                    onClick={onClearMeetingPoint}
+                    title="Retirer ce point de RDV"
+                    style={{
+                      padding: "6px 12px", borderRadius: 10, fontSize: 11, fontWeight: 700, border: "none", cursor: "pointer",
+                      background: "rgba(239,68,68,0.2)", color: "#EF4444", flexShrink: 0,
+                      transition: "all 0.15s"
+                    }}
+                  >
+                    Retirer ✕
+                  </button>
+                )}
               </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 150, overflowY: "auto" }}>
-                {proposals.map(p => {
-                  const votesCount = p.votes?.length || 0;
-                  const isLeader = meetingPoint && meetingPoint.proposalId === p.id;
-                  const hasVoted = myUid && p.votes?.includes(myUid);
-                  const isMine = myUid && p.proposedByUid === myUid;
-
-                  return (
-                    <div
-                      key={p.id}
-                      style={{
-                        padding: "8px 12px", borderRadius: 14,
-                        background: isLeader ? "linear-gradient(135deg, rgba(245,158,11,0.2), rgba(99,102,241,0.15))" : "rgba(255,255,255,0.06)",
-                        border: isLeader ? "1px solid rgba(245,158,11,0.6)" : "1px solid rgba(255,255,255,0.1)",
-                        display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ fontWeight: 700, fontSize: 13, color: "white", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {p.name}
-                          </span>
-                          {isLeader && (
-                            <span style={{ fontSize: 10, background: "#F59E0B", color: "black", fontWeight: 800, padding: "1px 6px", borderRadius: 8, flexShrink: 0 }}>
-                              ⭐ RDV Gagnant
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 1 }}>
-                          Proposé par {p.proposedBy} {isMine ? "(vous)" : ""}
-                        </div>
-                      </div>
-
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                        <button
-                          onClick={() => onVote && onVote(p.id)}
-                          style={{
-                            padding: "5px 10px", borderRadius: 10, fontSize: 12, fontWeight: 700, border: "none", cursor: "pointer",
-                            background: hasVoted ? "linear-gradient(135deg, #6366F1, #8B5CF6)" : "rgba(255,255,255,0.12)",
-                            color: hasVoted ? "white" : "rgba(255,255,255,0.7)",
-                            boxShadow: hasVoted ? "0 2px 10px rgba(99,102,241,0.4)" : "none",
-                            display: "flex", alignItems: "center", gap: 4, transition: "all 0.15s"
-                          }}
-                        >
-                          <span>👍</span> {votesCount}
-                        </button>
-
-                        {isMine && onDeleteProposal && (
-                          <button
-                            onClick={() => onDeleteProposal(p.id)}
-                            title="Retirer ma proposition"
-                            style={{
-                              width: 26, height: 26, borderRadius: 8, border: "none",
-                              background: "rgba(239,68,68,0.2)", color: "#EF4444", fontSize: 12, cursor: "pointer",
-                              display: "flex", alignItems: "center", justifyContent: "center"
-                            }}
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+            ) : (
+              <div
+                onClick={onSetMeetingPoint}
+                style={{
+                  padding: "10px 14px", borderRadius: 14,
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px dashed rgba(255,255,255,0.15)",
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  cursor: "pointer"
+                }}
+              >
+                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", fontWeight: 600 }}>
+                  📍 Aucun RDV défini pour le groupe
+                </div>
+                <span style={{ fontSize: 11, color: "#A5B4FC", fontWeight: 700 }}>
+                  + Définir
+                </span>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Members list */}
           <div style={{ padding: "0 20px" }}>

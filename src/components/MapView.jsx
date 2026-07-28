@@ -27,13 +27,12 @@ function makeIcon(color, isYou, size = 14, isStray = false) {
   });
 }
 
-export default function MapView({ members, meetingPoint, proposals = [], myUid, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), viewMode = "map", onMapClick, onVote }) {
+export default function MapView({ members, meetingPoint, myUid, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), viewMode = "map", onMapClick }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef({});
   const accCirclesRef = useRef({});
-  const suggMarkerRef = useRef(null);
-  const propMarkersRef = useRef({});
+  const rdvMarkerRef = useRef(null);
   const tempMarkerRef = useRef(null);
   const routePolylinesRef = useRef({});
   const hasFittedRef = useRef(false);
@@ -196,77 +195,52 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
     }
   }, [members]);
 
-  // ── Proposals map markers (Multi-RDV + Vote rendering) ─────────────────────
+  // ── Single Group RDV Map Marker ─────────────────────────────────────────────
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    const currentPropIds = new Set(proposals.map(p => p.id));
-    Object.keys(propMarkersRef.current).forEach(id => {
-      if (!currentPropIds.has(id)) {
-        propMarkersRef.current[id].remove();
-        delete propMarkersRef.current[id];
-      }
-    });
+    if (rdvMarkerRef.current) {
+      rdvMarkerRef.current.remove();
+      rdvMarkerRef.current = null;
+    }
 
-    proposals.forEach(p => {
-      if (!p.lat || !p.lng) return;
-      const votesCount = p.votes?.length || 0;
-      const isLeader = meetingPoint && meetingPoint.proposalId === p.id;
-      const hasVoted = myUid && p.votes?.includes(myUid);
-
-      const color = isLeader ? "linear-gradient(135deg,#F59E0B,#EF4444)" : "linear-gradient(135deg,#6366F1,#8B5CF6)";
-      const labelText = isLeader
-        ? `⭐ RDV Leader : ${p.name} (👍 ${votesCount})`
-        : `📍 ${p.name} (${p.proposedBy} • 👍 ${votesCount})`;
+    if (meetingPoint?.lat && meetingPoint?.lng && !meetingPoint.cleared) {
+      const labelText = `📍 RDV Groupe : ${meetingPoint.name || "Point de RDV"} (par ${meetingPoint.setBy || "un membre"})`;
 
       const html = `
-        <div style="position:relative;width:40px;height:40px;margin:-40px 0 0 -20px">
-          ${isLeader ? `<div style="position:absolute;inset:-4px;border-radius:50%;background:rgba(245,158,11,0.35);animation:pulse-ring 1.8s ease-out infinite"></div>` : ""}
+        <div style="position:relative;width:44px;height:44px;margin:-44px 0 0 -22px">
+          <div style="position:absolute;inset:-6px;border-radius:50%;background:rgba(99,102,241,0.35);animation:pulse-ring 1.8s ease-out infinite"></div>
           <div style="
             position:absolute;left:50%;top:50%;
-            width:${isLeader ? 28 : 22}px;height:${isLeader ? 28 : 22}px;
-            background:${color};
-            border:${isLeader ? "3px solid #FFF" : "2px solid rgba(255,255,255,0.9)"};
+            width:30px;height:30px;
+            background:linear-gradient(135deg, #6366F1, #8B5CF6);
+            border:3px solid #FFFFFF;
             border-radius:50% 50% 50% 0;
             transform:translate(-50%,-50%) rotate(-45deg);
-            box-shadow:0 4px 14px ${isLeader ? "rgba(245,158,11,0.6)" : "rgba(99,102,241,0.5)"};
+            box-shadow:0 4px 18px rgba(99,102,241,0.6);
             display:flex;align-items:center;justify-content:center;
           "></div>
         </div>
       `;
 
-      if (propMarkersRef.current[p.id]) {
-        propMarkersRef.current[p.id].setLatLng([p.lat, p.lng]);
-        propMarkersRef.current[p.id].setIcon(L.divIcon({ className: "", html, iconSize: [0, 0] }));
-        propMarkersRef.current[p.id].setTooltipContent(labelText);
-      } else {
-        const m = L.marker([p.lat, p.lng], {
-          icon: L.divIcon({ className: "", html, iconSize: [0, 0] }),
-          zIndexOffset: isLeader ? 2500 : 1800,
+      rdvMarkerRef.current = L.marker([meetingPoint.lat, meetingPoint.lng], {
+        icon: L.divIcon({ className: "", html, iconSize: [0, 0] }),
+        zIndexOffset: 3000,
+      })
+        .bindTooltip(labelText, {
+          permanent: true, direction: "top",
+          offset: [0, -32], className: "rifqa-tooltip rifqa-rdv-tooltip"
         })
-          .bindTooltip(labelText, {
-            permanent: true, direction: "top",
-            offset: [0, -28], className: isLeader ? "rifqa-tooltip rifqa-rdv-tooltip" : "rifqa-tooltip"
-          })
-          .addTo(map);
+        .addTo(map);
 
-        if (onVote) {
-          m.on("click", () => onVote(p.id));
-        }
-
-        propMarkersRef.current[p.id] = m;
-      }
-    });
-
-    if (meetingPoint?.lat && meetingPoint?.lng) {
       const key = `${meetingPoint.lat},${meetingPoint.lng}`;
       if (lastPannedMPRef.current !== key) {
         lastPannedMPRef.current = key;
         map.panTo([meetingPoint.lat, meetingPoint.lng], { animate: true, duration: 0.8 });
       }
     }
-  }, [proposals, meetingPoint, myUid, onVote]);
+  }, [meetingPoint]);
 
   // ── Pedestrian Routing to RDV — Each device routes for itself + other members ──
   const [myRouteInfo, setMyRouteInfo] = useState(null);

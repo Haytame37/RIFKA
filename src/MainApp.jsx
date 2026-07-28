@@ -23,35 +23,77 @@ const LANDMARKS = [
   { id: "consuls",  name: "Rue des Consuls",      note: "Rue principale de la médina — point de rencontre idéal", x: 49, y: 50 },
 ];
 
+function getDistanceMeters(lat1, lon1, lat2, lon2) {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon/2) * Math.sin(dLon/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R * c;
+}
+
 function playPingSound() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(660, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.6, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-    osc.start(); osc.stop(ctx.currentTime + 0.5);
+    // Loud 6-stage alert sequence over 3.5 seconds
+    [0, 0.4, 0.8, 1.2, 1.6, 2.0].forEach((delay, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = "sine";
+      const freq = idx % 2 === 0 ? 880 : 1320;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+      gain.gain.setValueAtTime(0.8, ctx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.35);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + 0.35);
+    });
   } catch (_) {}
-  if (navigator.vibrate) navigator.vibrate([80, 40, 80, 40, 160]);
+
+  // Heavy vibration pattern for pocket awareness
+  if (navigator.vibrate) {
+    navigator.vibrate([400, 150, 400, 150, 400, 150, 600, 200, 800]);
+  }
+}
+
+function playRegroupSiren() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1].forEach((delay, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = "sawtooth";
+      const freq = idx % 2 === 0 ? 750 : 1100;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+      gain.gain.setValueAtTime(0.7, ctx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.28);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + 0.28);
+    });
+  } catch (_) {}
+
+  if (navigator.vibrate) {
+    navigator.vibrate([600, 200, 600, 200, 600, 200, 1000]);
+  }
 }
 
 function Toast({ message, onDone }) {
   useEffect(() => {
-    const t = setTimeout(onDone, 4000);
+    const t = setTimeout(onDone, 5000);
     return () => clearTimeout(t);
   }, []);
   return (
     <div style={{
       position: "fixed", top: 20, left: "50%", zIndex: 9999,
       transform: "translateX(-50%)",
-      background: "rgba(10,10,15,0.95)", backdropFilter: "blur(16px)",
-      border: "1px solid var(--border2)", borderRadius: 99,
-      padding: "12px 22px", fontWeight: 600, fontSize: 13,
-      color: "var(--text)", boxShadow: "0 8px 32px rgba(0,0,0,0.5)",
+      background: "rgba(15,18,30,0.95)", backdropFilter: "blur(16px)",
+      border: "1px solid rgba(99, 102, 241, 0.5)", borderRadius: 99,
+      padding: "14px 26px", fontWeight: 700, fontSize: 14,
+      color: "#FFFFFF", boxShadow: "0 8px 32px rgba(0,0,0,0.6), 0 0 20px rgba(99,102,241,0.4)",
       display: "flex", alignItems: "center", gap: 10,
       animation: "ping-enter 0.3s cubic-bezier(0.22,1,0.36,1)",
       whiteSpace: "nowrap"
@@ -61,33 +103,70 @@ function Toast({ message, onDone }) {
   );
 }
 
-function RegroupBanner({ name, onDismiss }) {
+function RegroupModal({ alertData, members, onAcceptRegroup, onDismiss }) {
   useEffect(() => {
-    const t = setTimeout(onDismiss, 8000);
-    return () => clearTimeout(t);
+    playRegroupSiren();
   }, []);
+
+  const sender = members.find(m => m.uid === alertData.triggeredBy) || { name: alertData.triggeredByName };
+
   return (
     <div style={{
-      position: "fixed", top: 0, left: 0, right: 0, zIndex: 8999,
-      background: "linear-gradient(135deg, #DC2626, #B91C1C)",
-      padding: "14px 24px",
-      display: "flex", alignItems: "center", justifyContent: "space-between",
-      boxShadow: "0 4px 20px rgba(220,38,38,0.4)",
-      animation: "fadeUp 0.3s ease"
+      position: "fixed", inset: 0, zIndex: 9999,
+      background: "rgba(10, 10, 20, 0.88)",
+      backdropFilter: "blur(24px)",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      padding: 20, animation: "ping-enter 0.3s ease"
     }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <span style={{ fontSize: 22 }}>🚨</span>
-        <div>
-          <div style={{ fontWeight: 800, color: "white", fontSize: 14 }}>REGROUPEMENT DEMANDÉ</div>
-          <div style={{ color: "rgba(255,255,255,0.7)", fontSize: 12 }}>{name} demande à tout le groupe de se regrouper</div>
+      <div style={{
+        background: "linear-gradient(135deg, rgba(220, 38, 38, 0.95), rgba(153, 27, 27, 0.98))",
+        border: "2px solid rgba(255, 255, 255, 0.3)",
+        borderRadius: 28, padding: "30px 24px", maxWidth: 440, width: "100%",
+        textAlign: "center", boxShadow: "0 25px 60px rgba(220, 38, 38, 0.6), 0 0 40px rgba(239, 68, 68, 0.4)",
+        color: "white"
+      }}>
+        <div style={{
+          width: 76, height: 76, borderRadius: "50%",
+          background: "rgba(255, 255, 255, 0.2)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: 38, margin: "0 auto 16px",
+          boxShadow: "0 0 30px rgba(255, 255, 255, 0.5)",
+          animation: "pulse-ring 1s ease-out infinite"
+        }}>
+          🚨
+        </div>
+        <div style={{ fontWeight: 900, fontSize: 22, letterSpacing: 0.5, marginBottom: 8, textTransform: "uppercase" }}>
+          Regroupement Urgent !
+        </div>
+        <div style={{ fontSize: 14, color: "rgba(255, 255, 255, 0.9)", lineHeight: 1.5, marginBottom: 24 }}>
+          <strong style={{ color: "#FDE047", fontSize: 17 }}>{alertData.triggeredByName}</strong> demande le rassemblement immédiat de tous les membres.
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <button
+            onClick={() => onAcceptRegroup(sender)}
+            style={{
+              padding: "16px", borderRadius: 16, border: "none",
+              background: "#FFFFFF", color: "#B91C1C", fontWeight: 800, fontSize: 15,
+              cursor: "pointer", boxShadow: "0 8px 25px rgba(0, 0, 0, 0.3)",
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 8
+            }}
+          >
+            <span>📍</span> Définir le RDV sur {alertData.triggeredByName} & Itinéraire
+          </button>
+
+          <button
+            onClick={onDismiss}
+            style={{
+              padding: "14px", borderRadius: 16, border: "1px solid rgba(255, 255, 255, 0.3)",
+              background: "rgba(255, 255, 255, 0.12)", color: "#FFFFFF", fontWeight: 700, fontSize: 14,
+              cursor: "pointer"
+            }}
+          >
+            Fermer l'alerte
+          </button>
         </div>
       </div>
-      <button onClick={onDismiss} style={{
-        background: "rgba(255,255,255,0.15)", border: "none", borderRadius: 8,
-        color: "white", padding: "6px 12px", fontWeight: 600, fontSize: 12
-      }}>
-        OK
-      </button>
     </div>
   );
 }
@@ -375,6 +454,23 @@ export default function App({ sessionId, userName, onLeave }) {
   }
 
   const you = members.find(m => m.isYou);
+  const strayMembers = members.filter(m => {
+    if (m.isYou || !m.lat || !m.lng || !you || !you.lat) return false;
+    const dist = getDistanceMeters(you.lat, you.lng, m.lat, m.lng);
+    return dist > 200; // Stray if > 200m away
+  });
+  const strayMemberIds = new Set(strayMembers.map(m => m.id));
+
+  async function handleAcceptRegroup(alertSender) {
+    setRegroupAlert(null);
+    if (alertSender && alertSender.lat && alertSender.lng) {
+      await handleAddProposal({
+        lat: alertSender.lat,
+        lng: alertSender.lng,
+        name: `📍 RDV Regroupement (${alertSender.name})`
+      });
+    }
+  }
 
   const handleExplicitLeave = () => {
     if (myUid.current && sessionId) {
@@ -391,7 +487,41 @@ export default function App({ sessionId, userName, onLeave }) {
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
       {/* Toast / Banners */}
       {pingToast && <Toast message={pingToast} onDone={() => setPingToast(null)} />}
-      {regroupAlert && <RegroupBanner name={regroupAlert.triggeredByName} onDismiss={() => setRegroupAlert(null)} />}
+      
+      {/* Regroup Urgent Modal */}
+      {regroupAlert && (
+        <RegroupModal
+          alertData={regroupAlert}
+          members={members}
+          onAcceptRegroup={handleAcceptRegroup}
+          onDismiss={() => setRegroupAlert(null)}
+        />
+      )}
+
+      {/* Stray Members Warning Banner */}
+      {!isPickingRDV && strayMembers.length > 0 && (
+        <div style={{
+          position: "absolute", top: 76, left: "50%", transform: "translateX(-50%)",
+          zIndex: 750, pointerEvents: "auto",
+          background: "linear-gradient(135deg, rgba(239,68,68,0.95), rgba(185,28,28,0.95))",
+          backdropFilter: "blur(14px)",
+          border: "1px solid rgba(255,255,255,0.3)",
+          borderRadius: 22, padding: "8px 18px",
+          display: "flex", alignItems: "center", gap: 10,
+          boxShadow: "0 8px 30px rgba(239,68,68,0.6)",
+          color: "white", animation: "ping-enter 0.35s ease",
+          maxWidth: "90vw", whiteSpace: "nowrap"
+        }}>
+          <span style={{ fontSize: 16 }}>⚠️</span>
+          <div style={{ fontSize: 12, fontWeight: 700 }}>
+            {strayMembers.length === 1 ? (
+              <span><strong>{strayMembers[0].name}</strong> s'est éloigné(e) du groupe ({Math.round(getDistanceMeters(you.lat, you.lng, strayMembers[0].lat, strayMembers[0].lng))}m)</span>
+            ) : (
+              <span>{strayMembers.length} membres sont éloignés du groupe (&gt;200m)</span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Fullscreen View */}
       <div style={{ position: "absolute", inset: 0 }}>
@@ -403,6 +533,7 @@ export default function App({ sessionId, userName, onLeave }) {
             myUid={myUid.current}
             isPickingRDV={isPickingRDV}
             tempRDVPoint={tempRDVPoint}
+            strayMemberIds={strayMemberIds}
             onMapClick={handleMapClickForRDV}
             onVote={handleToggleVote}
           />

@@ -4,26 +4,30 @@ import "leaflet/dist/leaflet.css";
 
 const RABAT_CENTER = [34.0252, -6.834];
 
-function makeIcon(color, isYou, size = 14) {
+function makeIcon(color, isYou, size = 14, isStray = false) {
   return L.divIcon({
     className: "",
     html: `
       <div style="position:relative;width:${size * 2 + 8}px;height:${size * 2 + 8}px;margin:-${size + 4}px 0 0 -${size + 4}px;">
         ${isYou ? `<div style="position:absolute;inset:0;border-radius:50%;background:${color};opacity:0.25;animation:pulse-ring 2s ease-out infinite;"></div>` : ""}
+        ${isStray ? `<div style="position:absolute;inset:-6px;border-radius:50%;border:2px solid #EF4444;background:rgba(239,68,68,0.25);animation:pulse-ring 1.2s ease-out infinite;"></div>` : ""}
         <div style="
           position:absolute;inset:${isYou ? 4 : 6}px;
           border-radius:50%;
-          background:${color};
+          background:${isStray ? "#EF4444" : color};
           border:2.5px solid rgba(255,255,255,0.9);
           box-shadow:0 0 0 1px rgba(0,0,0,0.3), 0 4px 12px rgba(0,0,0,0.4);
-        "></div>
+          display:flex;align-items:center;justify-content:center;
+        ">
+          ${isStray ? `<span style="font-size:10px">⚠️</span>` : ""}
+        </div>
       </div>
     `,
     iconSize: [0, 0],
   });
 }
 
-export default function MapView({ members, meetingPoint, proposals = [], myUid, isPickingRDV, tempRDVPoint, onMapClick, onVote }) {
+export default function MapView({ members, meetingPoint, proposals = [], myUid, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), onMapClick, onVote }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef({});
@@ -150,17 +154,19 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
         }
       }
 
+      const isStray = strayMemberIds.has(m.id);
+
       // Marker
       if (markersRef.current[m.id]) {
-        markersRef.current[m.id].setLatLng([lat, lng]).setIcon(makeIcon(m.color, m.isYou));
+        markersRef.current[m.id].setLatLng([lat, lng]).setIcon(makeIcon(m.color, m.isYou, 14, isStray));
       } else {
         markersRef.current[m.id] = L.marker([lat, lng], {
-          icon: makeIcon(m.color, m.isYou),
+          icon: makeIcon(m.color, m.isYou, 14, isStray),
           zIndexOffset: m.isYou ? 1000 : 0
         })
-          .bindTooltip(m.isYou ? `${m.name} (Vous)` : m.name, {
+          .bindTooltip(isStray ? `⚠️ ${m.name} (Éloigné)` : (m.isYou ? `${m.name} (Vous)` : m.name), {
             permanent: true, direction: "top",
-            offset: [0, -20], className: "rifqa-tooltip"
+            offset: [0, -20], className: isStray ? "rifqa-tooltip rifqa-stray-tooltip" : "rifqa-tooltip"
           })
           .addTo(map);
       }

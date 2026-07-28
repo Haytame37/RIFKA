@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   db, auth, signInAnonymously, onAuthStateChanged,
-  doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp
+  doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp,
+  query, orderBy, limit
 } from "./config/firebase.js";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import MapView from "./components/MapView.jsx";
@@ -342,6 +343,39 @@ export default function App({ sessionId, userName, onLeave }) {
     return unsub;
   }, [sessionId]);
 
+  const [messages, setMessages] = useState([]);
+
+  // ── Group Chat Listener ───────────────────────────────────────────────────
+  useEffect(() => {
+    if (!sessionId) return;
+    const q = query(
+      collection(db, "sessions", sessionId, "messages"),
+      orderBy("ts", "asc"),
+      limit(100)
+    );
+    const unsub = onSnapshot(q, (snap) => {
+      const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setMessages(msgs);
+    });
+    return unsub;
+  }, [sessionId]);
+
+  const handleSendMessage = useCallback(async (text, type = "user") => {
+    if (!sessionId) return;
+    try {
+      await addDoc(collection(db, "sessions", sessionId, "messages"), {
+        text,
+        uid: myUid.current,
+        name: userName,
+        color: myColor,
+        type,
+        ts: serverTimestamp(),
+      });
+    } catch (e) {
+      console.error("Error sending message:", e);
+    }
+  }, [sessionId, userName, myColor]);
+
   function triggerRegroup() {
     const ref = doc(db, "sessions", sessionId, "meta", "regroup");
     const id = Date.now();
@@ -352,6 +386,7 @@ export default function App({ sessionId, userName, onLeave }) {
       triggeredByName: userName,
       triggeredAt: serverTimestamp(),
     }).catch(console.error);
+    handleSendMessage(`🚨 REGROUPEMENT URGENT demandé par ${userName} !`, "system");
   }
 
   function sendPing(targetUid) {
@@ -378,7 +413,9 @@ export default function App({ sessionId, userName, onLeave }) {
         setByUid: uid,
         updatedAt: serverTimestamp(),
       });
-      setPingToast(`📍 RDV du groupe fixé à "${place.name ?? "Point de RDV"}"`);
+      const ptName = place.name ?? "Point de RDV";
+      setPingToast(`📍 RDV du groupe fixé à "${ptName}"`);
+      handleSendMessage(`📍 Point de RDV fixé à "${ptName}" par ${userName}`, "system");
     } catch (e) {
       console.error("Error setting meeting point:", e);
     }
@@ -391,6 +428,7 @@ export default function App({ sessionId, userName, onLeave }) {
       const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
       await setDoc(ref, { active: false }, { merge: true });
       setPingToast("📍 Point de RDV retiré");
+      handleSendMessage(`📍 Point de RDV retiré par ${userName}`, "system");
     } catch (e) {
       console.error("Error clearing meeting point:", e);
     }
@@ -686,6 +724,10 @@ export default function App({ sessionId, userName, onLeave }) {
           onComputeOptimalPoint={handleComputeOptimalBarycenter}
           onClearMeetingPoint={handleClearMeetingPoint}
           onLeave={handleExplicitLeave}
+          messages={messages}
+          onSendMessage={handleSendMessage}
+          userName={userName}
+          userColor={myColor}
         />
       )}
 

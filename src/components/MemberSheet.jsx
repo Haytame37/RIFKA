@@ -36,11 +36,49 @@ function Avatar({ name, color, size = 44, isYou }) {
   );
 }
 
+function ActionBtn({ icon, label, onClick, primary, danger, accent }) {
+  let bg = "rgba(255, 255, 255, 0.08)";
+  let border = "rgba(255, 255, 255, 0.12)";
+  let color = "#FFFFFF";
+
+  if (primary) {
+    bg = "linear-gradient(135deg, #6366F1, #8B5CF6)";
+    border = "rgba(99, 102, 241, 0.5)";
+  } else if (danger) {
+    bg = "linear-gradient(135deg, #EF4444, #DC2626)";
+    border = "rgba(239, 68, 68, 0.5)";
+  } else if (accent) {
+    bg = "linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.25))";
+    border = "rgba(16, 185, 129, 0.4)";
+    color = "#34D399";
+  }
+
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        display: "flex", alignItems: "center", gap: 7,
+        padding: "8px 14px", borderRadius: 14,
+        background: bg, border: `1px solid ${border}`,
+        color: color, fontWeight: 700, fontSize: 13,
+        whiteSpace: "nowrap", cursor: "pointer",
+        boxShadow: primary || danger ? "0 4px 14px rgba(0,0,0,0.3)" : "none",
+        transition: "all 0.2s"
+      }}
+    >
+      <span style={{ fontSize: 15 }}>{icon}</span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
 export default function MemberSheet({
   members, you, geoStatus, geoAccuracy, onPing, onRegroup, onInvite,
-  meetingPoint, myUid, onSetMeetingPoint, onComputeOptimalPoint, onClearMeetingPoint, sessionId, onLeave
+  meetingPoint, myUid, onSetMeetingPoint, onComputeOptimalPoint, onClearMeetingPoint, sessionId, onLeave,
+  messages = [], onSendMessage, userName, userColor
 }) {
   const [open, setOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState("members"); // "members" | "chat"
   const [pinging, setPinging] = useState({});
 
   const others = members.filter(m => !m.isYou);
@@ -54,13 +92,13 @@ export default function MemberSheet({
   return (
     <div style={{
       position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 700,
-      maxHeight: open ? "52vh" : "58px",
+      maxHeight: open ? "58vh" : "58px",
       display: "flex", flexDirection: "column",
-      background: "rgba(15, 18, 30, 0.92)",
-      backdropFilter: "blur(20px)",
+      background: "rgba(15, 18, 30, 0.94)",
+      backdropFilter: "blur(24px)",
       borderTop: "1px solid rgba(255,255,255,0.15)",
       borderRadius: "24px 24px 0 0",
-      boxShadow: "0 -10px 40px rgba(0,0,0,0.6), 0 0 20px rgba(99,102,241,0.15)",
+      boxShadow: "0 -10px 40px rgba(0,0,0,0.7), 0 0 25px rgba(99,102,241,0.15)",
       transition: "max-height 0.35s cubic-bezier(0.22, 1, 0.36, 1)",
       overflow: "hidden"
     }}>
@@ -75,12 +113,42 @@ export default function MemberSheet({
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ width: 32, height: 4, background: "rgba(255,255,255,0.3)", borderRadius: 99 }} />
-          <span style={{ fontSize: 13, fontWeight: 800, color: "white" }}>
-            {members.length} membre{members.length > 1 ? "s" : ""} en ligne
-          </span>
-          {meetingPoint && (
+          
+          {/* Tab buttons in header */}
+          <div style={{ display: "flex", background: "rgba(0,0,0,0.4)", padding: 3, borderRadius: 12, border: "1px solid rgba(255,255,255,0.1)" }} onClick={e => e.stopPropagation()}>
+            <button
+              onClick={() => { setActiveTab("members"); if (!open) setOpen(true); }}
+              style={{
+                padding: "4px 12px", fontSize: 12, fontWeight: 800, border: "none", borderRadius: 9, cursor: "pointer",
+                background: activeTab === "members" ? "linear-gradient(135deg, #6366F1, #8B5CF6)" : "transparent",
+                color: activeTab === "members" ? "#FFFFFF" : "rgba(255,255,255,0.6)",
+                transition: "all 0.2s"
+              }}
+            >
+              👥 Membres ({members.length})
+            </button>
+            <button
+              onClick={() => { setActiveTab("chat"); if (!open) setOpen(true); }}
+              style={{
+                padding: "4px 12px", fontSize: 12, fontWeight: 800, border: "none", borderRadius: 9, cursor: "pointer",
+                background: activeTab === "chat" ? "linear-gradient(135deg, #6366F1, #8B5CF6)" : "transparent",
+                color: activeTab === "chat" ? "#FFFFFF" : "rgba(255,255,255,0.6)",
+                display: "flex", alignItems: "center", gap: 5,
+                transition: "all 0.2s"
+              }}
+            >
+              <span>💬 Chat</span>
+              {messages.length > 0 && (
+                <span style={{ fontSize: 10, background: "rgba(255,255,255,0.25)", padding: "1px 6px", borderRadius: 8 }}>
+                  {messages.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {meetingPoint && activeTab === "members" && (
             <span style={{ fontSize: 11, background: "rgba(16,185,129,0.25)", color: "#10B981", padding: "2px 8px", borderRadius: 10, fontWeight: 700 }}>
-              📍 RDV Actif
+              📍 RDV
             </span>
           )}
         </div>
@@ -109,7 +177,21 @@ export default function MemberSheet({
         </div>
       </div>
 
-      {open && (
+      {open && activeTab === "chat" && (
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <GroupChat
+            sessionId={sessionId}
+            myUid={myUid}
+            myName={userName}
+            myColor={userColor}
+            members={members}
+            messages={messages}
+            onSendMessage={onSendMessage}
+          />
+        </div>
+      )}
+
+      {open && activeTab === "members" && (
         <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", paddingBottom: 16 }}>
           {/* Action bar */}
           <div style={{ display: "flex", gap: 10, padding: "6px 20px 14px", overflowX: "auto", flexShrink: 0 }}>
@@ -228,27 +310,5 @@ export default function MemberSheet({
         </div>
       )}
     </div>
-  );
-}
-
-function ActionBtn({ icon, label, onClick, primary, accent, danger }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-        gap: 6, padding: "14px 16px", borderRadius: 16, flexShrink: 0,
-        background: danger ? "rgba(239,68,68,0.12)" : primary ? "rgba(99,102,241,0.15)" : accent ? "rgba(99,102,241,0.12)" : "var(--surface2)",
-        border: danger ? "1px solid rgba(239,68,68,0.3)" : primary ? "1px solid rgba(99,102,241,0.35)" : accent ? "1px solid rgba(99,102,241,0.3)" : "1px solid var(--border)",
-        color: danger ? "var(--danger)" : primary ? "var(--accent2)" : accent ? "var(--accent2)" : "var(--text-dim)",
-        fontSize: 12, fontWeight: 700, transition: "all 0.15s",
-        minWidth: 80, minHeight: 68
-      }}
-      onMouseEnter={e => { e.currentTarget.style.filter = "brightness(1.15)"; }}
-      onMouseLeave={e => { e.currentTarget.style.filter = "brightness(1)"; }}
-    >
-      <span style={{ fontSize: 24 }}>{icon}</span>
-      {label}
-    </button>
   );
 }

@@ -1,0 +1,14 @@
+{
+  "rules": {
+    "sessions": {
+      "$sessionId": {
+        "presence": {
+          "$uid": {
+            ".read": "auth != null",
+            ".write": "$uid === auth.uid"
+          }
+        }
+      }
+    }
+  }
+}

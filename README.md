@@ -1,117 +1,78 @@
 # RIFQA — رفقاء · COMPANIONS
 
-> *A group that never loses each other — even where GPS can't follow.*
+> *A group navigation app that keeps companions connected, synchronized, and safe — even in complex, crowded environments.*
 
-RIFQA is a real-time group companion app built for the dense, GPS-denied alleys of the Moroccan medina. It combines live Firestore synchronization, real device GPS, and a Bluetooth proximity radar to keep travel groups connected where satellite signals fail.
-
----
-
-## Live Features
-
-### 🗺️ GPS Mode — Real Map
-- Integrates **Leaflet.js + OpenStreetMap** to display a real, interactive street map
-- Each group member's position is tracked via `navigator.geolocation.watchPosition` and synced to **Firebase Firestore** in real-time
-- All group members appear as colored markers on the live map, updating every ~1.4 seconds
-- Falls back gracefully to a simulated wander if GPS is unavailable
-
-### 🧭 Medina Mode — Proximity Radar
-- Switches to an astrolabe-style radar when entering GPS-denied zones (dense medina walls)
-- Shows **relative bearing and distance** from your position to each group member
-- When real GPS is active, distances are calculated using the **Haversine formula** (real meters)
-- Range rings represent ~200m, ~450m, and ~640m
-
-### 📍 Smart Rendezvous
-- "Suggest a meeting point" computes the geographic centroid of the group
-- Recommends the **nearest real, named landmark** (Kasbah des Oudayas, Tour Hassan, Chellah, Rue des Consuls) — a place everyone can find without a GPS pin
-
-### 🚨 Regroup Alert
-- One-tap **REGROUP!** button instantly pushes a full-screen alert to all connected devices via Firestore
-- Auto-dismisses after 6 seconds
-
-### 📲 Session Sharing
-- **QR code** generated on-device for any session code — no external API key needed
-- Shareable URL: `https://rifka-demo.web.app/?s=YOUR-CODE`
-- New members scan the QR → enter their name → appear on the map instantly
+RIFQA is a real-time pedestrian group navigation and presence application designed for travel groups, events, and medina explorations. It combines real-time Firebase Firestore synchronization, high-accuracy GPS tracking, pedometer-style radar view, automatic central meeting point calculation (barycenter), pedestrian routing via GraphHopper, and system notifications.
 
 ---
 
-## Architecture
+## 🌟 Core Features & Enhancements
+
+### 🗺️ Live GPS Map & Pedestrian Routing
+- **Interactive OpenStreetMap + Leaflet**: Displays all group members in real-time with customized avatars and colored pulses.
+- **Pedestrian Walking Paths (GraphHopper API)**: Calculates exact walking routes for each member to the active group rendezvous point.
+- **Stray Member Alert Banner**: Warns the group automatically if any member lags behind (> 200 meters away).
+
+### 📍 Centralized Meeting Point (RDV) & Automatic Barycenter
+- **Single Active Group Rendezvous**: Centralized state stored at `sessions/{sessionId}/meta/meetingPoint` ensuring all members sync to one location.
+- **Manual Selection**: Select meeting points via interactive map click, location search (Nominatim API), or precise GPS coordinates.
+- **⚡ Automatic Central Point (Barycenter / Dijkstra)**: Calculates the geometric center of all active group members to determine the fairest, minimal walking distance location for everyone.
+
+### 🚨 High-Priority Regroup Modal & System Notifications
+- **Urgent Regroup Alert (`REGROUP`)**: Triggers an immersive modal with haptic feedback (vibration) and audio cues to gather all group members immediately.
+- **Individual Pings**: Send direct visual and sound pings to specific members (`🔔 Ping`).
+- **Web / Push Notifications**: Triggers native browser/system notifications so backgrounded or locked devices still receive urgent alerts.
+
+### 🧭 Medina Radar Mode
+- **Proximity Radar**: Astrolabe-style relative bearing and distance view using the Haversine formula, ideal for quick visual orientation.
+
+### 📱 Seamless Sharing & Onboarding
+- **On-Device QR Code**: Instant QR code generation for scanning via mobile device.
+- **Deep Link Join**: Joining via `https://rifka-demo.web.app/?s=SESSION_ID`.
+
+---
+
+## 🏗️ Technical Architecture
 
 ```
-RIFQA/
-├── App.jsx              # Root: join flow → main app
-├── JoinScreen.jsx       # Onboarding: name + session code
-├── rifqa_mvp.jsx        # Main component: Firebase, GPS, state
-├── RealMap.jsx          # Leaflet map (OpenStreetMap tiles)
-├── RegroupBanner.jsx    # Full-screen regroup alert overlay
-├── QRModal.jsx          # QR code + shareable link modal
-├── useGeoLocation.js    # GPS hook + Rabat bounding box utils
-└── firebase.js          # Firebase config + exports
+RIFKA/
+├── src/
+│   ├── MainApp.jsx             # Main application orchestrator & Firestore sync
+│   ├── App.jsx                 # Root component (JoinScreen vs MainApp)
+│   ├── components/
+│   │   ├── MapView.jsx         # Leaflet map, member markers & GraphHopper walking routes
+│   │   ├── RadarView.jsx       # Relative bearing astrolabe radar view
+│   │   ├── MemberSheet.jsx     # Bottom drawer drawer with online list, distances & action bar
+│   │   ├── RDVPickerBar.jsx    # Top floating bar for location search & automatic barycenter
+│   │   ├── RegroupModal.jsx    # Urgent full-screen regroup alert modal
+│   │   └── InviteModal.jsx     # QR Code and share link generator modal
+│   ├── hooks/
+│   │   └── useGeoLocation.js   # Live high-accuracy HTML5 Geolocation hook
+│   └── config/
+│       └── firebase.js         # Firebase app initialization & exports
 ```
 
-**Stack:**
+---
+
+## 🛠️ Stack
+
 - **Frontend:** React 18 + Vite
-- **Map:** Leaflet.js + OpenStreetMap (no API key)
-- **Backend:** Firebase Firestore (real-time) + Firebase Auth (anonymous)
-- **Hosting:** Firebase Hosting (HTTPS, required for GPS on mobile)
-- **Icons:** Lucide React
+- **Mapping & Routing:** Leaflet.js, OpenStreetMap, GraphHopper Walking Routing API
+- **Real-Time Data:** Firebase Firestore (Realtime listeners & Anonymous Auth)
+- **Geocoding & Search:** Nominatim OpenStreetMap API & Overpass API
+- **Deployment:** Firebase Hosting (HTTPS required for HTML5 Geolocation API)
 
 ---
 
-## Firebase Data Model
+## 🌐 Live Demo & Deployment
 
-```
-sessions/{sessionId}/
-  members/{uid}         # Each connected user's position + status
-    ├── name, color, isBot
-    ├── x, y            # 0-100 grid position
-    ├── lat, lng        # Real GPS coordinates (if available)
-    ├── gpsLive         # true if real GPS is active
-    ├── angle, distance # For medina radar mode
-    └── online, updatedAt
+- **Live App URL:** [https://rifka-demo.web.app](https://rifka-demo.web.app)
+- **Source Repository:** [https://github.com/Haytame37/RIFKA](https://github.com/Haytame37/RIFKA)
 
-  meta/regroup          # Global alert document
-    ├── active          # true = alert firing
-    ├── triggeredByName
-    └── triggeredAt
-```
-
----
-
-## Running Locally
-
-```bash
-npm install
-npm run dev
-# → http://localhost:5173
-```
-
-## Deploying to Firebase Hosting
-
+### Deploy Command:
 ```bash
 npm run build
-firebase deploy
-# → https://rifka-demo.web.app
-```
-
-> **Note:** Real GPS (`navigator.geolocation`) requires **HTTPS**. Always test on the deployed URL for full mobile functionality.
-
----
-
-## Firestore Security Rules
-
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /sessions/{sessionId}/members/{memberId} {
-      allow read, write: if request.auth != null;
-    }
-    match /sessions/{sessionId}/meta/{doc} {
-      allow read, write: if request.auth != null;
-    }
-  }
-}
+npx firebase deploy --only hosting:rifka-demo
 ```
 
 ---

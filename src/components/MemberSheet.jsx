@@ -38,7 +38,7 @@ function Avatar({ name, color, size = 44, isYou }) {
 
 export default function MemberSheet({
   members, you, geoStatus, geoAccuracy, onPing, onRegroup, onInvite,
-  meetingPoint, myUid, onSetMeetingPoint, onClearMeetingPoint, sessionId, onLeave
+  meetingPoint, myUid, onSetMeetingPoint, onComputeOptimalPoint, onClearMeetingPoint, sessionId, onLeave
 }) {
   const [open, setOpen] = useState(true);
   const [pinging, setPinging] = useState({});
@@ -115,6 +115,7 @@ export default function MemberSheet({
           <div style={{ display: "flex", gap: 10, padding: "6px 20px 14px", overflowX: "auto", flexShrink: 0 }}>
             <ActionBtn icon="📋" label="Inviter" onClick={onInvite} primary />
             <ActionBtn icon="📍" label="+ Proposer RDV" onClick={onSetMeetingPoint} accent />
+            <ActionBtn icon="⚡" label="RDV Central" onClick={onComputeOptimalPoint} accent />
             <ActionBtn icon="🚨" label="REGROUP" onClick={onRegroup} danger />
             <ActionBtn icon="🚪" label="Quitter" onClick={onLeave} />
           </div>

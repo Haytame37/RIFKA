@@ -7,7 +7,7 @@ async function searchPlaces(query) {
   return res.json();
 }
 
-export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfirm, onCancel }) {
+export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfirm, onComputeOptimalPoint, onCancel }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -133,7 +133,33 @@ export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfir
 
           {/* Tab 1: Search Panel */}
           {activeTab === "search" && (
-            <div style={{ padding: "12px 16px" }}>
+            <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+              {/* ⚡ Quick Auto Barycenter Button */}
+              {onComputeOptimalPoint && (
+                <button
+                  type="button"
+                  onClick={onComputeOptimalPoint}
+                  style={{
+                    width: "100%",
+                    padding: "10px 14px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(16, 185, 129, 0.4)",
+                    background: "linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.2))",
+                    color: "#34D399",
+                    fontWeight: 800,
+                    fontSize: 13,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    cursor: "pointer",
+                    boxShadow: "0 4px 14px rgba(16, 185, 129, 0.2)",
+                    transition: "all 0.2s"
+                  }}
+                >
+                  <span>⚡</span> Calculer Point Central Optimal (Barycentre)
+                </button>
+              )}
               <div style={{ position: "relative" }}>
                 <input
                   type="text"

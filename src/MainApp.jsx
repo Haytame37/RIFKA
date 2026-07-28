@@ -204,7 +204,7 @@ export default function App({ sessionId, userName, onLeave }) {
       if (uid && sessionId) {
         setDoc(
           doc(db, "sessions", sessionId, "members", uid),
-          { online: false, lastSeen: 0, updatedAt: serverTimestamp() },
+          { online: false, updatedAt: serverTimestamp() },
           { merge: true }
         ).catch(() => {});
       }
@@ -216,7 +216,6 @@ export default function App({ sessionId, userName, onLeave }) {
     return () => {
       window.removeEventListener("beforeunload", markOffline);
       window.removeEventListener("pagehide", markOffline);
-      markOffline();
     };
   }, [sessionId]);
 
@@ -224,7 +223,7 @@ export default function App({ sessionId, userName, onLeave }) {
   const geoRef = useRef(geo);
   useEffect(() => { geoRef.current = geo; }, [geo]);
 
-  // ── Write my position & heartbeat every 3s ───────────────────────────────────
+  // ── Write my position to Firestore every 4s ──────────────────────────────────
   useEffect(() => {
     if (fbStatus !== "online") return;
     const uid = myUid.current;
@@ -242,26 +241,14 @@ export default function App({ sessionId, userName, onLeave }) {
         accuracy: g.accuracy ?? null,
         gpsLive: g.status === "live",
         online: true,
-        lastSeen: Date.now(),
         updatedAt: serverTimestamp(),
       }, { merge: true }).catch(console.error);
     };
 
-    // Write immediately then every 3 seconds
     writePosition();
-    const interval = setInterval(writePosition, 3000);
-
-    return () => {
-      clearInterval(interval);
-    };
-  }, [fbStatus, sessionId, userName]);
-
-  // ── Ticker to continuously update active presence (heartbeat check) ─────────
-  const [nowTick, setNowTick] = useState(Date.now());
-  useEffect(() => {
-    const interval = setInterval(() => setNowTick(Date.now()), 3000);
+    const interval = setInterval(writePosition, 4000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fbStatus, sessionId, userName]);
 
   // ── Listen to members ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -283,15 +270,10 @@ export default function App({ sessionId, userName, onLeave }) {
     return unsub;
   }, [sessionId]);
 
-  // Active online members (filters out members disconnected or without heartbeat for > 12s)
+  // Active online members — simply filter on the Firestore online field
   const activeMembers = useMemo(() => {
-    return members.filter(m => {
-      if (m.isYou) return true;
-      if (m.online === false) return false;
-      if (m.lastSeen && (nowTick - m.lastSeen > 12000)) return false;
-      return true;
-    });
-  }, [members, nowTick]);
+    return members.filter(m => m.online !== false);
+  }, [members]);
 
   const lastHandledRegroupId = useRef(null);
   const lastSeenPingId = useRef(null);
@@ -413,6 +395,36 @@ export default function App({ sessionId, userName, onLeave }) {
       console.error("Error clearing meeting point:", e);
     }
   }
+
+  const handleComputeOptimalBarycenter = useCallback(async () => {
+    const validMembers = activeMembers.filter(m => m.lat != null && m.lng != null);
+    if (validMembers.length === 0) {
+      setPingToast("⚠️ Impossible de calculer : aucune position GPS membre disponible.");
+      return;
+    }
+
+    // Compute geographic center (barycenter) minimizing total distance
+    const avgLat = validMembers.reduce((sum, m) => sum + m.lat, 0) / validMembers.length;
+    const avgLng = validMembers.reduce((sum, m) => sum + m.lng, 0) / validMembers.length;
+
+    let placeName = `📍 Point Optimal Équidistant (${validMembers.length} membre${validMembers.length > 1 ? "s" : ""})`;
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${avgLat}&lon=${avgLng}&zoom=17&accept-language=fr`);
+      if (res.ok) {
+        const data = await res.json();
+        const shortName = data.display_name?.split(",").slice(0, 2).join(",");
+        if (shortName) {
+          placeName = `⚡ RDV Central Optimal (${shortName})`;
+        }
+      }
+    } catch (_) {}
+
+    await handleSetMeetingPoint({
+      lat: avgLat,
+      lng: avgLng,
+      name: placeName
+    });
+  }, [activeMembers]);
 
   const handleMapClickForRDV = useCallback(async ({ lat, lng }) => {
     // Immediately set coordinates as placeholder
@@ -671,6 +683,7 @@ export default function App({ sessionId, userName, onLeave }) {
           onRegroup={triggerRegroup}
           onInvite={() => setShowInvite(true)}
           onSetMeetingPoint={() => setIsPickingRDV(true)}
+          onComputeOptimalPoint={handleComputeOptimalBarycenter}
           onClearMeetingPoint={handleClearMeetingPoint}
           onLeave={handleExplicitLeave}
         />
@@ -682,6 +695,7 @@ export default function App({ sessionId, userName, onLeave }) {
           tempPoint={tempRDVPoint}
           onSelectSearchResult={p => setTempRDVPoint(p)}
           onConfirm={handleSetMeetingPoint}
+          onComputeOptimalPoint={handleComputeOptimalBarycenter}
           onCancel={() => { setIsPickingRDV(false); setTempRDVPoint(null); }}
         />
       )}

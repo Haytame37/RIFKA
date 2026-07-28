@@ -111,6 +111,18 @@ input {
   white-space: nowrap !important;
 }
 
+.rifqa-rdv-tooltip {
+  background: linear-gradient(135deg, #4F46E5, #7C3AED) !important;
+  border: 2px solid #FFFFFF !important;
+  color: #FFFFFF !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  padding: 8px 14px !important;
+  border-radius: 14px !important;
+  box-shadow: 0 10px 30px rgba(99, 102, 241, 0.7), 0 0 15px rgba(255, 255, 255, 0.3) !important;
+  letter-spacing: -0.01em !important;
+}
+
 .rifqa-tooltip::before { display: none !important; }
 
 /* Animations */

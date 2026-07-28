@@ -206,31 +206,34 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
     }
 
     if (meetingPoint?.lat && meetingPoint?.lng && !meetingPoint.cleared) {
-      const labelText = `📍 RDV Groupe : ${meetingPoint.name || "Point de RDV"} (par ${meetingPoint.setBy || "un membre"})`;
+      const labelText = `🎯 POINT DE RDV : ${meetingPoint.name || "Point de RDV"} (par ${meetingPoint.setBy || "un membre"})`;
 
       const html = `
-        <div style="position:relative;width:44px;height:44px;margin:-44px 0 0 -22px">
-          <div style="position:absolute;inset:-6px;border-radius:50%;background:rgba(99,102,241,0.35);animation:pulse-ring 1.8s ease-out infinite"></div>
+        <div style="position:relative;width:64px;height:64px;margin:-64px 0 0 -32px;pointer-events:auto;cursor:pointer">
+          <div style="position:absolute;inset:-14px;border-radius:50%;background:rgba(99,102,241,0.45);animation:pulse-ring 1.8s ease-out infinite"></div>
+          <div style="position:absolute;inset:-6px;border-radius:50%;background:rgba(168,85,247,0.35);animation:pulse-ring 1.8s ease-out infinite 0.6s"></div>
           <div style="
             position:absolute;left:50%;top:50%;
-            width:30px;height:30px;
-            background:linear-gradient(135deg, #6366F1, #8B5CF6);
-            border:3px solid #FFFFFF;
+            width:44px;height:44px;
+            background:linear-gradient(135deg, #4F46E5, #7C3AED);
+            border:4px solid #FFFFFF;
             border-radius:50% 50% 50% 0;
             transform:translate(-50%,-50%) rotate(-45deg);
-            box-shadow:0 4px 18px rgba(99,102,241,0.6);
+            box-shadow:0 12px 30px rgba(99,102,241,0.9), 0 0 25px rgba(255,255,255,0.6);
             display:flex;align-items:center;justify-content:center;
-          "></div>
+          ">
+            <span style="transform:rotate(45deg);font-size:22px;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.5))">📍</span>
+          </div>
         </div>
       `;
 
       rdvMarkerRef.current = L.marker([meetingPoint.lat, meetingPoint.lng], {
         icon: L.divIcon({ className: "", html, iconSize: [0, 0] }),
-        zIndexOffset: 3000,
+        zIndexOffset: 4000,
       })
         .bindTooltip(labelText, {
           permanent: true, direction: "top",
-          offset: [0, -32], className: "rifqa-tooltip rifqa-rdv-tooltip"
+          offset: [0, -42], className: "rifqa-tooltip rifqa-rdv-tooltip"
         })
         .addTo(map);
 
@@ -428,31 +431,42 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
         <div
           onClick={centerOnRDV}
           style={{
-            position: "absolute", top: 80, left: "50%", transform: "translateX(-50%)",
+            position: "absolute", top: 76, left: "50%", transform: "translateX(-50%)",
             zIndex: 800, cursor: "pointer",
-            background: "linear-gradient(135deg, rgba(15, 18, 30, 0.95), rgba(99, 102, 241, 0.95))",
-            backdropFilter: "blur(14px)",
-            border: "1px solid rgba(255,255,255,0.25)",
-            borderRadius: 22, padding: "8px 20px",
-            display: "flex", alignItems: "center", gap: 10,
-            boxShadow: "0 8px 30px rgba(0,0,0,0.6), 0 0 20px rgba(99,102,241,0.4)",
+            background: "linear-gradient(135deg, rgba(79, 70, 229, 0.98), rgba(124, 58, 237, 0.98))",
+            backdropFilter: "blur(18px)",
+            border: "2px solid rgba(255,255,255,0.4)",
+            borderRadius: 24, padding: "10px 22px",
+            display: "flex", alignItems: "center", gap: 12,
+            boxShadow: "0 10px 40px rgba(99, 102, 241, 0.7), 0 0 25px rgba(255,255,255,0.3)",
             animation: "ping-enter 0.35s cubic-bezier(0.22,1,0.36,1)",
-            whiteSpace: "nowrap", maxWidth: "90vw",
+            whiteSpace: "nowrap", maxWidth: "92vw",
           }}
         >
-          <span style={{ fontSize: 18 }}>📍</span>
+          <div style={{
+            width: 38, height: 38, borderRadius: 12,
+            background: "rgba(255,255,255,0.25)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: 22, boxShadow: "0 2px 10px rgba(0,0,0,0.2)"
+          }}>
+            📍
+          </div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: 13, color: "white", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: "#FFFFFF", overflow: "hidden", textOverflow: "ellipsis", letterSpacing: "-0.01em" }}>
               RDV : {meetingPoint.name}
             </div>
             {myRouteInfo && (
-              <div style={{ fontSize: 11, color: "#A5B4FC", fontWeight: 700, display: "flex", alignItems: "center", gap: 4, marginTop: 1 }}>
-                <span>🚶 Votre trajet :</span> {myRouteInfo}
+              <div style={{ fontSize: 12, color: "#E0E7FF", fontWeight: 700, display: "flex", alignItems: "center", gap: 4, marginTop: 2 }}>
+                <span>🚶 Trajet piéton :</span> <strong>{myRouteInfo}</strong>
               </div>
             )}
           </div>
-          <span style={{ fontSize: 11, background: "rgba(255,255,255,0.15)", padding: "4px 8px", borderRadius: 10, color: "white", fontWeight: 700, marginLeft: 4 }}>
-            Centrer ›
+          <span style={{
+            fontSize: 12, background: "rgba(255,255,255,0.25)", border: "1px solid rgba(255,255,255,0.3)",
+            padding: "6px 12px", borderRadius: 14, color: "white", fontWeight: 800, marginLeft: 4,
+            boxShadow: "0 2px 8px rgba(0,0,0,0.2)"
+          }}>
+            Voir ›
           </span>
         </div>
       )}

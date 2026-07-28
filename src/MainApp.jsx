@@ -236,9 +236,14 @@ export default function App({ sessionId, userName, onLeave }) {
       collection(db, "sessions", sessionId, "members"),
       (snap) => {
         const list = snap.docs
-          .map(d => d.data())
-          .filter(m => m && m.online !== false)
-          .map(m => ({ ...m, id: m.uid || d.id, isYou: m.uid === myUid.current }));
+          .filter(docSnap => {
+            const m = docSnap.data();
+            return m && m.online !== false;
+          })
+          .map(docSnap => {
+            const m = docSnap.data();
+            return { ...m, id: m.uid || docSnap.id, isYou: m.uid === myUid.current };
+          });
         setMembers(list);
       },
       (err) => {
@@ -544,8 +549,13 @@ export default function App({ sessionId, userName, onLeave }) {
         </div>
       )}
 
-      {/* Fullscreen View Containers */}
-      <div style={{ position: "absolute", inset: 0, display: viewMode === "map" ? "block" : "none" }}>
+      {/* Fullscreen View Containers — always mounted to keep Leaflet alive */}
+      <div style={{
+        position: "absolute", inset: 0,
+        visibility: viewMode === "map" ? "visible" : "hidden",
+        pointerEvents: viewMode === "map" ? "auto" : "none",
+        zIndex: viewMode === "map" ? 1 : 0,
+      }}>
         <MapView
           members={members}
           meetingPoint={meetingPoint}
@@ -559,7 +569,12 @@ export default function App({ sessionId, userName, onLeave }) {
           onVote={handleToggleVote}
         />
       </div>
-      <div style={{ position: "absolute", inset: 0, display: viewMode === "radar" ? "block" : "none" }}>
+      <div style={{
+        position: "absolute", inset: 0,
+        visibility: viewMode === "radar" ? "visible" : "hidden",
+        pointerEvents: viewMode === "radar" ? "auto" : "none",
+        zIndex: viewMode === "radar" ? 1 : 0,
+      }}>
         <RadarView members={members} />
       </div>
 

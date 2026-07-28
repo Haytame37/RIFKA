@@ -1,13 +1,19 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 
-const BASE_URL = "https://rifka-demo.web.app";
+function getInviteBaseUrl() {
+  const { hostname, origin } = window.location;
+  if (hostname === "localhost" || hostname === "127.0.0.1") {
+    return "https://rifka-demo.web.app";
+  }
+  return origin;
+}
 
 export default function InviteModal({ sessionId, onClose }) {
   const [qrUrl, setQrUrl] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const link = `${BASE_URL}/?s=${encodeURIComponent(sessionId)}`;
+  const link = `${getInviteBaseUrl()}/?s=${encodeURIComponent(sessionId)}`;
 
   useEffect(() => {
     QRCode.toDataURL(link, {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { haversineKm, bearingDeg } from "../hooks/useGeoLocation.js";
+import GroupChat from "./GroupChat.jsx";
 
 const COLORS = ["#6366F1", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"];
 

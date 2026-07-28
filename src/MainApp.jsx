@@ -276,6 +276,14 @@ export default function App({ sessionId, userName, onLeave }) {
     return members.filter(m => m.online !== false);
   }, [members]);
 
+  const myColor = useMemo(() => {
+    const me = activeMembers.find(m => m.isYou);
+    if (me?.color) return me.color;
+    const uid = myUid.current;
+    if (!uid) return MEMBER_COLORS[0];
+    return MEMBER_COLORS[uid.charCodeAt(0) % MEMBER_COLORS.length];
+  }, [activeMembers, fbStatus]);
+
   const lastHandledRegroupId = useRef(null);
   const lastSeenPingId = useRef(null);
 

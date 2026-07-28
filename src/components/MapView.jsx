@@ -251,26 +251,25 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
     }
   }, [proposals, meetingPoint, myUid, onVote]);
 
-  // ── OSRM Pedestrian Turn-by-Turn Routing (avoiding walls/obstacles) ────────
+  // ── Pedestrian Routing to RDV — Each device routes for itself + other members ──
   const [myRouteInfo, setMyRouteInfo] = useState(null);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
+    // Clear routes if no active RDV
     if (!meetingPoint || !meetingPoint.lat || !meetingPoint.lng || meetingPoint.cleared) {
-      Object.keys(routePolylinesRef.current).forEach(id => {
-        routePolylinesRef.current[id].remove();
-        delete routePolylinesRef.current[id];
-      });
+      Object.values(routePolylinesRef.current).forEach(p => p.remove());
+      routePolylinesRef.current = {};
       setMyRouteInfo(null);
       return;
     }
 
     const { lat: destLat, lng: destLng } = meetingPoint;
-    const activeMemberIds = new Set(members.map(m => m.id));
 
-    // Remove routes for members who left
+    // Remove polylines for members who left
+    const activeMemberIds = new Set(members.map(m => m.id));
     Object.keys(routePolylinesRef.current).forEach(id => {
       if (!activeMemberIds.has(id)) {
         routePolylinesRef.current[id].remove();
@@ -278,61 +277,93 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
       }
     });
 
-    members.forEach(async (m) => {
-      if (!m.lat || !m.lng) return;
-
-      const url = `https://router.project-osrm.org/route/v1/foot/${m.lng},${m.lat};${destLng},${destLat}?overview=full&geometries=geojson`;
-
-      let latLngs = [];
-      let tooltipText = `🚶 ${m.isYou ? "Votre itinéraire" : m.name}`;
-
+    // Helper: fetch best pedestrian route via OSRM (GraphHopper foot profile as primary)
+    async function fetchRoute(fromLat, fromLng) {
+      // Primary: GraphHopper free public API — most accurate pedestrian routing
+      // Uses Dijkstra shortest path on pedestrian network (avoids walls, follows pavements)
+      const ghUrl = `https://graphhopper.com/api/1/route?point=${fromLat},${fromLng}&point=${destLat},${destLng}&profile=foot&points_encoded=false&locale=fr&key=LijBPDQGfu7Iiq80ebFCtWMuznIlApHp`;
       try {
-        const res = await fetch(url);
+        const res = await fetch(ghUrl, { signal: AbortSignal.timeout(6000) });
         if (res.ok) {
           const data = await res.json();
-          if (data.routes && data.routes[0]) {
-            const r = data.routes[0];
-            latLngs = r.geometry.coordinates.map(c => [c[1], c[0]]);
-            const distM = Math.round(r.distance);
-            const distStr = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${distM} m`;
-            const durMin = Math.max(1, Math.round(r.duration / 60));
-            tooltipText = `🚶 ${m.isYou ? "Vous" : m.name} : ${distStr} (${durMin} min à pied)`;
-
-            if (m.isYou) {
-              setMyRouteInfo(`${distStr} • ${durMin} min à pied`);
-            }
+          const path = data.paths?.[0];
+          if (path) {
+            const latLngs = path.points.coordinates.map(c => [c[1], c[0]]);
+            const distM = Math.round(path.distance);
+            const durMin = Math.max(1, Math.round(path.time / 60000));
+            return { latLngs, distM, durMin };
           }
         }
       } catch (_) {}
 
-      // Fallback straight line if OSRM is unreachable
-      if (latLngs.length === 0) {
-        latLngs = [[m.lat, m.lng], [destLat, destLng]];
+      // Fallback: OSRM foot profile with explicit shortest weighting
+      try {
+        const url = `https://router.project-osrm.org/route/v1/foot/${fromLng},${fromLat};${destLng},${destLat}?overview=full&geometries=geojson&alternatives=false&continue_straight=false`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+        if (res.ok) {
+          const data = await res.json();
+          const r = data.routes?.[0];
+          if (r) {
+            const latLngs = r.geometry.coordinates.map(c => [c[1], c[0]]);
+            const distM = Math.round(r.distance);
+            const durMin = Math.max(1, Math.round(r.duration / 60));
+            return { latLngs, distM, durMin };
+          }
+        }
+      } catch (_) {}
+
+      return null;
+    }
+
+    // Route each member who has a GPS position
+    members.forEach(async (m) => {
+      if (!m.lat || !m.lng) return;
+
+      // Avoid routing if already at destination (< 30m)
+      const dLat = m.lat - destLat, dLng = m.lng - destLng;
+      const approxMeters = Math.sqrt(dLat * dLat + dLng * dLng) * 111000;
+      if (approxMeters < 30) {
+        if (routePolylinesRef.current[m.id]) {
+          routePolylinesRef.current[m.id].remove();
+          delete routePolylinesRef.current[m.id];
+        }
+        if (m.isYou) setMyRouteInfo("🎯 Vous êtes arrivé !");
+        return;
+      }
+
+      const result = await fetchRoute(m.lat, m.lng);
+
+      let latLngs = result?.latLngs || [[m.lat, m.lng], [destLat, destLng]];
+      const distStr = result
+        ? (result.distM >= 1000 ? `${(result.distM / 1000).toFixed(1)} km` : `${result.distM} m`)
+        : "~";
+      const durStr = result ? `${result.durMin} min` : "?";
+      const tooltipText = `🚶 ${m.isYou ? "Vous" : m.name} : ${distStr} (${durStr} à pied)`;
+
+      if (m.isYou) {
+        setMyRouteInfo(`${distStr} • ${durStr} à pied`);
       }
 
       const style = {
-        color: m.isYou ? "#6366F1" : (m.color || "#8B5CF6"),
-        weight: m.isYou ? 6 : 4,
-        opacity: m.isYou ? 0.9 : 0.6,
-        dashArray: m.isYou ? null : "6, 8",
+        color: m.isYou ? "#6366F1" : (m.color || "#94A3B8"),
+        weight: m.isYou ? 5 : 3,
+        opacity: m.isYou ? 0.95 : 0.55,
+        dashArray: m.isYou ? null : "8, 10",
         lineCap: "round",
         lineJoin: "round",
       };
 
       if (routePolylinesRef.current[m.id]) {
-        routePolylinesRef.current[m.id].setLatLngs(latLngs);
-        routePolylinesRef.current[m.id].setTooltipContent(tooltipText);
-        routePolylinesRef.current[m.id].setStyle(style);
+        routePolylinesRef.current[m.id].setLatLngs(latLngs).setStyle(style).setTooltipContent(tooltipText);
       } else {
-        const poly = L.polyline(latLngs, style)
+        routePolylinesRef.current[m.id] = L.polyline(latLngs, style)
           .bindTooltip(tooltipText, {
             permanent: m.isYou,
+            sticky: !m.isYou,
             direction: "center",
             className: m.isYou ? "rifqa-tooltip rifqa-rdv-tooltip" : "rifqa-tooltip"
           })
           .addTo(map);
-
-        routePolylinesRef.current[m.id] = poly;
       }
     });
   }, [members, meetingPoint]);

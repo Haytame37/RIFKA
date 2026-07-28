@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   db, auth, signInAnonymously, onAuthStateChanged,
   doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp
@@ -193,11 +193,38 @@ export default function App({ sessionId, userName, onLeave }) {
     return unsub;
   }, []);
 
+  // ── Browser Notifications & Unload Presence Handler ─────────────────────────
+  useEffect(() => {
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+
+    const markOffline = () => {
+      const uid = myUid.current;
+      if (uid && sessionId) {
+        setDoc(
+          doc(db, "sessions", sessionId, "members", uid),
+          { online: false, lastSeen: 0, updatedAt: serverTimestamp() },
+          { merge: true }
+        ).catch(() => {});
+      }
+    };
+
+    window.addEventListener("beforeunload", markOffline);
+    window.addEventListener("pagehide", markOffline);
+
+    return () => {
+      window.removeEventListener("beforeunload", markOffline);
+      window.removeEventListener("pagehide", markOffline);
+      markOffline();
+    };
+  }, [sessionId]);
+
   // ── Stable ref for GPS (avoid interval restarts on every GPS tick) ──────────
   const geoRef = useRef(geo);
   useEffect(() => { geoRef.current = geo; }, [geo]);
 
-  // ── Write my position every 4s ─────────────────────────────────────────────
+  // ── Write my position & heartbeat every 3s ───────────────────────────────────
   useEffect(() => {
     if (fbStatus !== "online") return;
     const uid = myUid.current;
@@ -215,18 +242,26 @@ export default function App({ sessionId, userName, onLeave }) {
         accuracy: g.accuracy ?? null,
         gpsLive: g.status === "live",
         online: true,
+        lastSeen: Date.now(),
         updatedAt: serverTimestamp(),
       }, { merge: true }).catch(console.error);
     };
 
-    // Write immediately then every 4 seconds
+    // Write immediately then every 3 seconds
     writePosition();
-    const interval = setInterval(writePosition, 4000);
+    const interval = setInterval(writePosition, 3000);
 
     return () => {
       clearInterval(interval);
     };
   }, [fbStatus, sessionId, userName]);
+
+  // ── Ticker to continuously update active presence (heartbeat check) ─────────
+  const [nowTick, setNowTick] = useState(Date.now());
+  useEffect(() => {
+    const interval = setInterval(() => setNowTick(Date.now()), 3000);
+    return () => clearInterval(interval);
+  }, []);
 
   // ── Listen to members ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -235,10 +270,6 @@ export default function App({ sessionId, userName, onLeave }) {
       collection(db, "sessions", sessionId, "members"),
       (snap) => {
         const list = snap.docs
-          .filter(docSnap => {
-            const m = docSnap.data();
-            return m && m.online !== false;
-          })
           .map(docSnap => {
             const m = docSnap.data();
             return { ...m, id: m.uid || docSnap.id, isYou: m.uid === myUid.current };
@@ -251,6 +282,16 @@ export default function App({ sessionId, userName, onLeave }) {
     );
     return unsub;
   }, [sessionId]);
+
+  // Active online members (filters out members disconnected or without heartbeat for > 12s)
+  const activeMembers = useMemo(() => {
+    return members.filter(m => {
+      if (m.isYou) return true;
+      if (m.online === false) return false;
+      if (m.lastSeen && (nowTick - m.lastSeen > 12000)) return false;
+      return true;
+    });
+  }, [members, nowTick]);
 
   const lastHandledRegroupId = useRef(null);
   const lastSeenPingId = useRef(null);
@@ -266,6 +307,14 @@ export default function App({ sessionId, userName, onLeave }) {
         lastHandledRegroupId.current = d.id;
         if (d.triggeredBy !== myUid.current) {
           setRegroupAlert(d);
+          if ("Notification" in window && Notification.permission === "granted") {
+            try {
+              new Notification("🚨 RIFQA — REGROUPEMENT URGENT", {
+                body: `${d.triggeredByName} demande le rassemblement immédiat du groupe !`,
+                requireInteraction: true,
+              });
+            } catch (_) {}
+          }
         } else {
           setPingToast("🚨 Demande de regroupement envoyée au groupe !");
         }
@@ -299,6 +348,13 @@ export default function App({ sessionId, userName, onLeave }) {
         lastSeenPingId.current = d.pingId;
         playPingSound();
         setPingToast(`🔔 ${d.from} vous cherche !`);
+        if ("Notification" in window && Notification.permission === "granted") {
+          try {
+            new Notification("🔔 RIFQA — NOUVEAU PING", {
+              body: `${d.from} cherche à vous joindre !`,
+            });
+          } catch (_) {}
+        }
       }
     });
     return unsub;
@@ -451,8 +507,8 @@ export default function App({ sessionId, userName, onLeave }) {
     setMeetingPoint(null);
   }
 
-  const you = members.find(m => m.isYou);
-  const strayMembers = members.filter(m => {
+  const you = activeMembers.find(m => m.isYou);
+  const strayMembers = activeMembers.filter(m => {
     if (m.isYou || !m.lat || !m.lng || !you || !you.lat) return false;
     const dist = getDistanceMeters(you.lat, you.lng, m.lat, m.lng);
     return dist > 200; // Stray if > 200m away
@@ -462,7 +518,7 @@ export default function App({ sessionId, userName, onLeave }) {
   async function handleAcceptRegroup(alertSender) {
     setRegroupAlert(null);
     if (alertSender && alertSender.lat && alertSender.lng) {
-      await handleAddProposal({
+      await handleSetMeetingPoint({
         lat: alertSender.lat,
         lng: alertSender.lng,
         name: `📍 RDV Regroupement (${alertSender.name})`
@@ -490,7 +546,7 @@ export default function App({ sessionId, userName, onLeave }) {
       {regroupAlert && (
         <RegroupModal
           alertData={regroupAlert}
-          members={members}
+          members={activeMembers}
           onAcceptRegroup={handleAcceptRegroup}
           onDismiss={() => setRegroupAlert(null)}
         />
@@ -529,7 +585,7 @@ export default function App({ sessionId, userName, onLeave }) {
         zIndex: viewMode === "map" ? 1 : 0,
       }}>
         <MapView
-          members={members}
+          members={activeMembers}
           meetingPoint={meetingPoint}
           myUid={myUid.current}
           isPickingRDV={isPickingRDV}
@@ -545,7 +601,7 @@ export default function App({ sessionId, userName, onLeave }) {
         pointerEvents: viewMode === "radar" ? "auto" : "none",
         zIndex: viewMode === "radar" ? 1 : 0,
       }}>
-        <RadarView members={members} />
+        <RadarView members={activeMembers} />
       </div>
 
       {/* Top bar (floating) */}
@@ -580,7 +636,7 @@ export default function App({ sessionId, userName, onLeave }) {
                   background: fbStatus === "online" ? "#10B981" : "#6366F1",
                   boxShadow: fbStatus === "online" ? "0 0 6px #10B981" : "none"
                 }} />
-                {fbStatus === "online" ? `${members.length} membre${members.length > 1 ? "s" : ""}` : "Connexion…"}
+                {fbStatus === "online" ? `${activeMembers.length} membre${activeMembers.length > 1 ? "s" : ""}` : "Connexion…"}
               </div>
             </div>
           </div>
@@ -604,7 +660,7 @@ export default function App({ sessionId, userName, onLeave }) {
       {/* Member Sheet (bottom drawer) */}
       {!isPickingRDV && (
         <MemberSheet
-          members={members}
+          members={activeMembers}
           you={you}
           geoStatus={geo.status}
           geoAccuracy={geo.accuracy}

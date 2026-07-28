@@ -18,6 +18,12 @@ RIFQA is a real-time pedestrian group navigation and presence application design
 - **Manual Selection**: Select meeting points via interactive map click, location search (Nominatim API), or precise GPS coordinates.
 - **⚡ Automatic Central Point (Barycenter / Dijkstra)**: Calculates the geometric center of all active group members to determine the fairest, minimal walking distance location for everyone.
 
+### 💬 Real-Time Group Chat
+- **Instant Firestore Messaging**: Synchronized chat room per session (`sessions/{sessionId}/messages`) ordered chronologically.
+- **iMessage Dark Aesthetics**: Bubble styling with user avatar colors, names, and exact timestamps.
+- **System Event Auto-Messages**: Automatically broadcasts system alerts into the chat for key actions (e.g., *Point de RDV fixé*, *Regroupement urgent*, *Point retiré*).
+- **Quick Reply Shortcuts (⚡)**: One-tap predefined status buttons (*👍 OK*, *📍 J'arrive*, *⏳ Attends*, *✅ Arrivé*, etc.) for quick messaging on mobile while walking.
+
 ### 🚨 High-Priority Regroup Modal & System Notifications
 - **Urgent Regroup Alert (`REGROUP`)**: Triggers an immersive modal with haptic feedback (vibration) and audio cues to gather all group members immediately.
 - **Individual Pings**: Send direct visual and sound pings to specific members (`🔔 Ping`).

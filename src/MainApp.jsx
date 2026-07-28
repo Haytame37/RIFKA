@@ -248,13 +248,24 @@ export default function App({ sessionId, userName, onLeave }) {
     return unsub;
   }, [sessionId]);
 
+  const lastHandledRegroupId = useRef(null);
+  const lastSeenPingId = useRef(null);
+
   // ── Regroup listener ────────────────────────────────────────────────────────
   useEffect(() => {
+    if (!sessionId) return;
     const ref = doc(db, "sessions", sessionId, "meta", "regroup");
     const unsub = onSnapshot(ref, (snap) => {
       if (!snap.exists()) return;
       const d = snap.data();
-      if (d.active && d.triggeredBy !== myUid.current) setRegroupAlert(d);
+      if (d.active && d.id && d.id !== lastHandledRegroupId.current) {
+        lastHandledRegroupId.current = d.id;
+        if (d.triggeredBy !== myUid.current) {
+          setRegroupAlert(d);
+        } else {
+          setPingToast("🚨 Demande de regroupement envoyée au groupe !");
+        }
+      }
     });
     return unsub;
   }, [sessionId]);
@@ -288,13 +299,15 @@ export default function App({ sessionId, userName, onLeave }) {
 
   // ── Ping listener ───────────────────────────────────────────────────────────
   useEffect(() => {
+    if (!sessionId) return;
     const ref = doc(db, "sessions", sessionId, "meta", "ping");
     const unsub = onSnapshot(ref, (snap) => {
       if (!snap.exists()) return;
       const d = snap.data();
-      if (d.to === myUid.current && Date.now() - d.ts < 5000) {
+      if (d.to === myUid.current && d.pingId && d.pingId !== lastSeenPingId.current) {
+        lastSeenPingId.current = d.pingId;
         playPingSound();
-        setPingToast(`${d.from} vous cherche !`);
+        setPingToast(`🔔 ${d.from} vous cherche !`);
       }
     });
     return unsub;
@@ -302,15 +315,23 @@ export default function App({ sessionId, userName, onLeave }) {
 
   function triggerRegroup() {
     const ref = doc(db, "sessions", sessionId, "meta", "regroup");
+    const id = Date.now();
     setDoc(ref, {
-      active: true, triggeredBy: myUid.current,
-      triggeredByName: userName, triggeredAt: serverTimestamp(),
-    }).then(() => setTimeout(() => setDoc(ref, { active: false }, { merge: true }), 8000));
+      id,
+      active: true,
+      triggeredBy: myUid.current,
+      triggeredByName: userName,
+      triggeredAt: serverTimestamp(),
+    }).catch(console.error);
   }
 
   function sendPing(targetUid) {
+    const pingId = Date.now();
     setDoc(doc(db, "sessions", sessionId, "meta", "ping"), {
-      to: targetUid, from: userName, ts: Date.now()
+      pingId,
+      to: targetUid,
+      from: userName,
+      ts: Date.now()
     }).catch(console.error);
   }
 
@@ -523,23 +544,23 @@ export default function App({ sessionId, userName, onLeave }) {
         </div>
       )}
 
-      {/* Fullscreen View */}
-      <div style={{ position: "absolute", inset: 0 }}>
-        {viewMode === "map" ? (
-          <MapView
-            members={members}
-            meetingPoint={meetingPoint}
-            proposals={proposals}
-            myUid={myUid.current}
-            isPickingRDV={isPickingRDV}
-            tempRDVPoint={tempRDVPoint}
-            strayMemberIds={strayMemberIds}
-            onMapClick={handleMapClickForRDV}
-            onVote={handleToggleVote}
-          />
-        ) : (
-          <RadarView members={members} />
-        )}
+      {/* Fullscreen View Containers */}
+      <div style={{ position: "absolute", inset: 0, display: viewMode === "map" ? "block" : "none" }}>
+        <MapView
+          members={members}
+          meetingPoint={meetingPoint}
+          proposals={proposals}
+          myUid={myUid.current}
+          isPickingRDV={isPickingRDV}
+          tempRDVPoint={tempRDVPoint}
+          strayMemberIds={strayMemberIds}
+          viewMode={viewMode}
+          onMapClick={handleMapClickForRDV}
+          onVote={handleToggleVote}
+        />
+      </div>
+      <div style={{ position: "absolute", inset: 0, display: viewMode === "radar" ? "block" : "none" }}>
+        <RadarView members={members} />
       </div>
 
       {/* Top bar (floating) */}

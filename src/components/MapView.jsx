@@ -27,7 +27,7 @@ function makeIcon(color, isYou, size = 14, isStray = false) {
   });
 }
 
-export default function MapView({ members, meetingPoint, proposals = [], myUid, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), onMapClick, onVote }) {
+export default function MapView({ members, meetingPoint, proposals = [], myUid, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), viewMode = "map", onMapClick, onVote }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef({});
@@ -42,7 +42,7 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
   useEffect(() => {
     if (mapRef.current) return;
 
-    // Google Maps Layers (Hackathon approach for best visuals)
+    // Google Maps Layers + OSM Fallback
     const googleHybrid = L.tileLayer(
       "https://mt0.google.com/vt/lyrs=y&hl=fr&x={x}&y={y}&z={z}",
       { attribution: "© Google", maxZoom: 20 }
@@ -51,9 +51,9 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
       "https://mt0.google.com/vt/lyrs=m&hl=fr&x={x}&y={y}&z={z}",
       { attribution: "© Google", maxZoom: 20 }
     );
-    const dark = L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      { attribution: "© CARTO / OSM", maxZoom: 19 }
+    const osm = L.tileLayer(
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { attribution: "© OpenStreetMap", maxZoom: 19 }
     );
 
     const map = L.map(containerRef.current, {
@@ -65,13 +65,24 @@ export default function MapView({ members, meetingPoint, proposals = [], myUid, 
     });
 
     L.control.layers(
-      { "🛰️ Google Hybride": googleHybrid, "🗺️ Google Plan": googleStreets, "🌙 Nuit": dark },
+      { "🛰️ Google Hybride": googleHybrid, "🗺️ Google Plan": googleStreets, "🌍 OpenStreetMap": osm },
       null, { position: "topright", collapsed: true }
     ).addTo(map);
 
     mapRef.current = map;
     return () => { map.remove(); mapRef.current = null; };
   }, []);
+
+  // Invalidate map size whenever map view becomes active
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (viewMode === "map") {
+      setTimeout(() => {
+        map.invalidateSize();
+      }, 100);
+    }
+  }, [viewMode]);
 
   // ── Map click listener during RDV selection mode ───────────────────────────
   useEffect(() => {

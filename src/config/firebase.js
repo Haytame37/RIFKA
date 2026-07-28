@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, setDoc, onSnapshot, collection, serverTimestamp } from "firebase/firestore";
+import { getFirestore, doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp } from "firebase/firestore";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "firebase/auth";
 
 const firebaseConfig = {
@@ -18,5 +18,5 @@ const auth = getAuth(app);
 export {
   db, auth,
   signInAnonymously, onAuthStateChanged,
-  doc, setDoc, onSnapshot, collection, serverTimestamp
+  doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp
 };

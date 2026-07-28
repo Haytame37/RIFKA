@@ -69,7 +69,7 @@ export function useGeoLocation() {
         console.warn("GPS error:", err.message);
         setGeo((g) => ({ ...g, status: err.code === 1 ? "denied" : "unavailable" }));
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 2000 }
+      { enableHighAccuracy: false, timeout: 5000, maximumAge: 0 }
     );
 
     return () => {

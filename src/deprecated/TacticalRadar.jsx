@@ -9,8 +9,9 @@ const SAND_DIM = "#A69783";
 const LANTERN = "#D9A441";
 const LANTERN_BRIGHT = "#EFC26B";
 
-export default function TacticalRadar({ members }) {
+export default function TacticalRadar({ members, onPing }) {
   const [maxRangeMeters, setMaxRangeMeters] = useState(100); // 100m default zoom
+  const [pingedUsers, setPingedUsers] = useState({});
 
   const you = members.find((m) => m.isYou);
   const youLat = you?.lat ?? 34.0252;
@@ -114,13 +115,19 @@ export default function TacticalRadar({ members }) {
           <circle cx={size / 2} cy={size / 2} r="7" fill={LANTERN_BRIGHT} stroke="#1C1410" strokeWidth="2" />
           <circle cx={size / 2} cy={size / 2} r="14" fill="none" stroke={LANTERN} strokeWidth="1.5" opacity="0.6" />
 
+          {/* Proximity Glow (<30m) */}
+          <circle cx={size / 2} cy={size / 2} r="40" fill={LANTERN_BRIGHT} opacity="0.08" />
+          <circle cx={size / 2} cy={size / 2} r="40" fill="none" stroke={LANTERN} strokeWidth="1" strokeDasharray="4 4" opacity="0.5" />
+          <text x={size / 2} y={size / 2 + 50} textAnchor="middle" fill={LANTERN} fontSize="8" fontWeight="600" opacity="0.7">ZONE DE PROXIMITÉ (30m)</text>
+
           {/* Member Dots */}
           {relativeMembers.map((m) => {
             if (m.isYou) return null;
 
-            // Normalize distance to radius
-            const clampedDist = Math.min(m.distMeters, maxRangeMeters);
-            const normDist = (clampedDist / maxRangeMeters) * radius;
+            const isImmediate = m.distMeters < 30;
+            // If < 30m, we place them on the edge of the proximity ring to avoid overlap
+            const visualDist = isImmediate ? 40 : Math.min(m.distMeters, maxRangeMeters);
+            const normDist = isImmediate ? 40 : (visualDist / maxRangeMeters) * radius;
 
             const cx = size / 2 + normDist * Math.cos(m.angleRad);
             const cy = size / 2 + normDist * Math.sin(m.angleRad);
@@ -128,13 +135,13 @@ export default function TacticalRadar({ members }) {
             return (
               <g key={m.id}>
                 {/* Line to member */}
-                <line x1={size / 2} y1={size / 2} x2={cx} y2={cy} stroke={m.color} strokeOpacity="0.25" strokeDasharray="2,2" />
+                {!isImmediate && <line x1={size / 2} y1={size / 2} x2={cx} y2={cy} stroke={m.color} strokeOpacity="0.25" strokeDasharray="2,2" />}
                 {/* Member Dot */}
                 <circle cx={cx} cy={cy} r="6" fill={m.color} stroke="#1C1410" strokeWidth="2" />
                 {/* Member Label + Distance */}
                 <text
                   x={cx} y={cy - 10} textAnchor="middle"
-                  fill={SAND} fontSize="10" fontWeight="600"
+                  fill={isImmediate ? LANTERN_BRIGHT : SAND} fontSize="10" fontWeight="600"
                 >
                   {m.name} ({m.distMeters}m)
                 </text>
@@ -144,8 +151,53 @@ export default function TacticalRadar({ members }) {
         </svg>
       </div>
 
-      <div style={{ marginTop: 10, fontSize: 11, color: SAND_DIM }}>
-        Positionnez-vous au centre. Le radar indique la direction exacte et la distance en mètres de vos amis.
+      {/* Action List: Last Meter Finder */}
+      <div style={{ marginTop: 24, textAlign: "left", background: "#17100B", borderRadius: 10, padding: 12, border: `1px solid ${LINE}` }}>
+        <div style={{ fontSize: 11, color: SAND_DIM, fontWeight: 700, marginBottom: 12, letterSpacing: "0.05em" }}>
+          📡 DÉTECTION RAPPROCHÉE
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {relativeMembers.filter(m => !m.isYou).length === 0 && (
+            <div style={{ fontSize: 12, color: SAND_FAINT, fontStyle: "italic" }}>Personne à proximité.</div>
+          )}
+          {relativeMembers.filter(m => !m.isYou).sort((a, b) => a.distMeters - b.distMeters).map((m) => {
+            const isImmediate = m.distMeters < 30;
+            const hasPinged = pingedUsers[m.id];
+            
+            return (
+              <div key={m.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: PANEL, padding: "8px 12px", borderRadius: 8, border: `1px solid ${isImmediate ? LANTERN_BRIGHT + "55" : "transparent"}` }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ width: 10, height: 10, borderRadius: "50%", background: m.color }} />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: SAND }}>{m.name}</div>
+                    <div style={{ fontSize: 11, color: isImmediate ? LANTERN_BRIGHT : SAND_FAINT }}>
+                      {isImmediate ? "À proximité immédiate ! Cherchez-le !" : `À ${m.distMeters} mètres`}
+                    </div>
+                  </div>
+                </div>
+                
+                <button
+                  onClick={() => {
+                    if (onPing) onPing(m.id);
+                    setPingedUsers(prev => ({ ...prev, [m.id]: true }));
+                    setTimeout(() => setPingedUsers(prev => ({ ...prev, [m.id]: false })), 3000);
+                  }}
+                  disabled={hasPinged}
+                  style={{
+                    background: hasPinged ? "#332419" : LANTERN,
+                    color: hasPinged ? SAND_FAINT : "#1C1410",
+                    border: "none", borderRadius: 6, padding: "6px 12px",
+                    fontWeight: 700, fontSize: 11, cursor: hasPinged ? "default" : "pointer",
+                    display: "flex", alignItems: "center", gap: 6,
+                    transition: "all 0.2s"
+                  }}
+                >
+                  {hasPinged ? "Ping Envoyé ✓" : "🔔 FAIRE VIBRER"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

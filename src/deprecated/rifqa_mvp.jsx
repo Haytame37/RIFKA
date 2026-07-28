@@ -40,6 +40,24 @@ function simulatedXY(t) {
   return { x: parseFloat((45 + Math.sin(t * 0.4) * 4).toFixed(2)), y: parseFloat((48 + Math.cos(t * 0.35) * 4).toFixed(2)) };
 }
 
+function playPingSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1760, ctx.currentTime + 0.1);
+    gain.gain.setValueAtTime(1, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.5);
+  } catch (e) { console.error("Audio", e); }
+  if (navigator.vibrate) navigator.vibrate([100, 50, 100, 50, 200]);
+}
+
 export default function Rifqa({ sessionId = "demo-session", userName = "You" }) {
   useInjectFonts();
   const [mode, setMode] = useState("gps");
@@ -49,6 +67,7 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
   const [fbMsg, setFbMsg] = useState("Connexion…");
   const [members, setMembers] = useState([]);
   const [regroupAlert, setRegroupAlert] = useState(null);
+  const [pingAlert, setPingAlert] = useState(null);
   const [showQR, setShowQR] = useState(false);
   const tickRef = useRef(0);
   const myUid = useRef(null);
@@ -119,12 +138,33 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
     return unsub;
   }, [sessionId]);
 
+  // ── Ping alert listener ──────────────────────────────────────────────
+  useEffect(() => {
+    const pingRef = doc(db, "sessions", sessionId, "meta", "ping");
+    const unsub = onSnapshot(pingRef, (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (data.to === myUid.current && Date.now() - data.ts < 5000) {
+        playPingSound();
+        setPingAlert(data.from);
+        setTimeout(() => setPingAlert(null), 4000);
+      }
+    });
+    return unsub;
+  }, [sessionId]);
+
   function triggerRegroup() {
     const alertRef = doc(db, "sessions", sessionId, "meta", "regroup");
     setDoc(alertRef, {
       active: true, triggeredBy: myUid.current,
       triggeredByName: userName, triggeredAt: serverTimestamp(),
     }).then(() => setTimeout(() => setDoc(alertRef, { active: false }, { merge: true }), 6000));
+  }
+
+  function sendPing(targetUid) {
+    setDoc(doc(db, "sessions", sessionId, "meta", "ping"), {
+      to: targetUid, from: userName, ts: Date.now()
+    }).catch(console.error);
   }
 
   // ── Proximity helpers (medina mode with real GPS) ─────────────────────────
@@ -165,13 +205,26 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
   const gpsColor = geo.status === "live" ? GREEN : geo.status === "waiting" ? LANTERN_BRIGHT : RUST;
 
   return (
-    <div style={{ background: BG, color: SAND, minHeight: "100%", fontFamily: "'Inter', sans-serif", padding: "28px 22px" }}>
-      <style>{`@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}} button:hover{filter:brightness(1.12)}`}</style>
+    <div style={{ background: BG, color: SAND, minHeight: "100vh", fontFamily: "'Inter', sans-serif" }}>
+      {regroupAlert && <RegroupBanner triggerName={regroupAlert.triggeredByName} onClose={() => setRegroupAlert(null)} />}
+      
+      {/* Ping Toast */}
+      {pingAlert && (
+        <div style={{
+          position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)", zIndex: 9999,
+          background: LANTERN, color: "#1C1410", padding: "12px 24px", borderRadius: 99,
+          fontWeight: 700, fontSize: 14, boxShadow: "0 8px 32px rgba(217,164,65,0.4)",
+          display: "flex", alignItems: "center", gap: 10, animation: "bounce 0.4s ease-out"
+        }}>
+          <Bell size={18} /> {pingAlert} vous cherche !
+        </div>
+      )}
 
-      <RegroupBanner alert={regroupAlert} onDismiss={() => setRegroupAlert(null)} />
       {showQR && <QRModal sessionId={sessionId} onClose={() => setShowQR(false)} />}
 
       {/* Header */}
+      <div style={{ padding: "28px 22px" }}>
+      <style>{`@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}} button:hover{filter:brightness(1.12)}`}</style>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: 14, marginBottom: 22 }}>
         <div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
@@ -257,7 +310,7 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
           {viewType === "map" ? (
             <RealMap members={members} suggestion={suggestion} />
           ) : (
-            <TacticalRadar members={members} />
+            <TacticalRadar members={members} onPing={sendPing} />
           )}
 
           <div style={{ marginTop: 8, fontSize: 11, color: SAND_FAINT, fontStyle: "italic", borderTop: `1px solid ${LINE}`, paddingTop: 10 }}>
@@ -313,6 +366,7 @@ export default function Rifqa({ sessionId = "demo-session", userName = "You" }) 
             ) : (
               <div style={{ marginTop: 14, fontSize: 12, color: SAND_FAINT, lineHeight: 1.55 }}>When the group needs to regroup, this recommends a real, findable landmark — the way people already navigate a medina.</div>
             )}
+          </div>
           </div>
         </div>
       </div>

@@ -73,11 +73,13 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
             alignItems: "center", justifyContent: "center",
             padding: "24px 16px", textAlign: "center"
           }}>
-            <div style={{ fontSize: 36, marginBottom: 10 }}>💬</div>
-            <div style={{ fontWeight: 800, fontSize: 14, color: "white", marginBottom: 4 }}>
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 10 }}>
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            <div style={{ fontWeight: 800, fontSize: 14, color: "var(--text)", marginBottom: 4 }}>
               Aucun message pour l'instant
             </div>
-            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.45)", lineHeight: 1.5 }}>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", lineHeight: 1.5 }}>
               Coordonnez-vous avec votre groupe en temps réel
             </div>
           </div>
@@ -97,10 +99,10 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
                 display: "flex", justifyContent: "center", margin: "4px 0"
               }}>
                 <div style={{
-                  background: "rgba(255,255,255,0.08)",
-                  border: "1px solid rgba(255,255,255,0.12)",
+                  background: "var(--surface2)",
+                  border: "1px solid var(--border)",
                   borderRadius: 20, padding: "5px 14px",
-                  fontSize: 11, color: "rgba(255,255,255,0.55)",
+                  fontSize: 11, color: "var(--text-dim)",
                   fontWeight: 600, fontStyle: "italic"
                 }}>
                   {msg.text}
@@ -148,23 +150,23 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
                     : "18px 18px 18px 4px",
                   background: isMe
                     ? "linear-gradient(135deg, #4F46E5, #7C3AED)"
-                    : "rgba(255,255,255,0.10)",
+                    : "var(--surface2)",
                   border: isMe
                     ? "none"
-                    : "1px solid rgba(255,255,255,0.14)",
-                  color: "white",
+                    : "1px solid var(--border)",
+                  color: isMe ? "#FFFFFF" : "var(--text)",
                   fontSize: 13,
                   fontWeight: 500,
                   lineHeight: 1.45,
                   wordBreak: "break-word",
                   boxShadow: isMe
-                    ? "0 4px 16px rgba(99,102,241,0.5)"
-                    : "0 2px 8px rgba(0,0,0,0.25)",
+                    ? "0 4px 16px rgba(99,102,241,0.4)"
+                    : "0 2px 8px rgba(0,0,0,0.08)",
                 }}>
                   {msg.text}
                 </div>
                 <div style={{
-                  fontSize: 9, color: "rgba(255,255,255,0.3)",
+                  fontSize: 9, color: "var(--text-faint)",
                   fontWeight: 600, marginTop: 3,
                   paddingRight: isMe ? 2 : 0, paddingLeft: isMe ? 0 : 2
                 }}>
@@ -182,16 +184,16 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
         <div style={{
           display: "flex", gap: 6, padding: "6px 14px",
           overflowX: "auto", flexShrink: 0,
-          borderTop: "1px solid rgba(255,255,255,0.08)"
+          borderTop: "1px solid var(--border)"
         }}>
           {QUICK_MSGS.map(q => (
             <button
               key={q.label}
               onClick={() => handleSend(q.text)}
               style={{
-                background: "rgba(99,102,241,0.2)", border: "1px solid rgba(99,102,241,0.35)",
+                background: "var(--surface2)", border: "1px solid var(--accent)",
                 borderRadius: 20, padding: "6px 12px",
-                color: "#C4B5FD", fontSize: 11, fontWeight: 700,
+                color: "var(--accent)", fontSize: 11, fontWeight: 700,
                 whiteSpace: "nowrap", cursor: "pointer",
                 transition: "all 0.15s"
               }}
@@ -205,7 +207,7 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
       {/* ── Input bar ── */}
       <div style={{
         display: "flex", gap: 8, padding: "10px 14px 14px",
-        borderTop: "1px solid rgba(255,255,255,0.08)",
+        borderTop: "1px solid var(--border)",
         alignItems: "center", flexShrink: 0
       }}>
         {/* Quick toggle */}
@@ -213,21 +215,24 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
           onClick={() => setShowQuick(v => !v)}
           style={{
             width: 38, height: 38, borderRadius: 12, flexShrink: 0,
-            background: showQuick ? "rgba(99,102,241,0.35)" : "rgba(255,255,255,0.08)",
-            border: `1px solid ${showQuick ? "rgba(99,102,241,0.5)" : "rgba(255,255,255,0.12)"}`,
-            color: showQuick ? "#A5B4FC" : "rgba(255,255,255,0.5)",
-            fontSize: 16, cursor: "pointer", transition: "all 0.15s"
+            background: showQuick ? "rgba(99,102,241,0.25)" : "var(--surface2)",
+            border: `1px solid ${showQuick ? "var(--accent)" : "var(--border)"}`,
+            color: showQuick ? "var(--accent)" : "var(--text-dim)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            cursor: "pointer", transition: "all 0.15s"
           }}
           title="Messages rapides"
         >
-          ⚡
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
         </button>
 
         {/* Text input */}
         <div style={{
           flex: 1, display: "flex", alignItems: "center",
-          background: "rgba(255,255,255,0.07)",
-          border: "1px solid rgba(255,255,255,0.14)",
+          background: "var(--surface2)",
+          border: "1px solid var(--border)",
           borderRadius: 24, padding: "0 14px",
           gap: 8
         }}>
@@ -241,7 +246,7 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
             maxLength={300}
             style={{
               flex: 1, background: "none", border: "none",
-              color: "white", fontSize: 13, fontWeight: 500,
+              color: "var(--text)", fontSize: 13, fontWeight: 500,
               padding: "10px 0", outline: "none",
             }}
           />
@@ -255,15 +260,20 @@ export default function GroupChat({ sessionId, myUid, myName, myColor, members, 
             width: 38, height: 38, borderRadius: 12, flexShrink: 0,
             background: text.trim()
               ? "linear-gradient(135deg, #4F46E5, #7C3AED)"
-              : "rgba(255,255,255,0.06)",
-            border: "none", cursor: text.trim() ? "pointer" : "default",
-            color: text.trim() ? "white" : "rgba(255,255,255,0.25)",
-            fontSize: 18, transition: "all 0.2s",
+              : "var(--surface2)",
+            border: `1px solid ${text.trim() ? "transparent" : "var(--border)"}`,
+            cursor: text.trim() ? "pointer" : "default",
+            color: text.trim() ? "white" : "var(--text-faint)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            transition: "all 0.2s",
             boxShadow: text.trim() ? "0 4px 14px rgba(99,102,241,0.5)" : "none"
           }}
           title="Envoyer"
         >
-          ➤
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
         </button>
       </div>
     </div>

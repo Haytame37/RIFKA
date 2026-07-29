@@ -10,6 +10,7 @@ import RadarView from "./components/RadarView.jsx";
 import MemberSheet from "./components/MemberSheet.jsx";
 import InviteModal from "./components/InviteModal.jsx";
 import RDVPickerBar from "./components/RDVPickerBar.jsx";
+import RifqaLogo from "./components/RifqaLogo.jsx";
 
 // Color palette for members
 const MEMBER_COLORS = [
@@ -91,15 +92,19 @@ function Toast({ message, onDone }) {
     <div style={{
       position: "fixed", top: 20, left: "50%", zIndex: 9999,
       transform: "translateX(-50%)",
-      background: "rgba(15,18,30,0.95)", backdropFilter: "blur(16px)",
-      border: "1px solid rgba(99, 102, 241, 0.5)", borderRadius: 99,
+      background: "var(--surface)", backdropFilter: "blur(16px)",
+      border: "1px solid var(--accent)", borderRadius: 99,
       padding: "14px 26px", fontWeight: 700, fontSize: 14,
-      color: "#FFFFFF", boxShadow: "0 8px 32px rgba(0,0,0,0.6), 0 0 20px rgba(99,102,241,0.4)",
+      color: "var(--text)", boxShadow: "0 8px 32px rgba(0,0,0,0.3), 0 0 20px var(--accent-glow)",
       display: "flex", alignItems: "center", gap: 10,
       animation: "ping-enter 0.3s cubic-bezier(0.22,1,0.36,1)",
       whiteSpace: "nowrap"
     }}>
-      🔔 {message}
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>
+      {message}
     </div>
   );
 }
@@ -613,7 +618,7 @@ export default function App({ sessionId, userName, onLeave }) {
       {/* Stray Members Warning Banner */}
       {!isPickingRDV && strayMembers.length > 0 && (
         <div style={{
-          position: "absolute", top: 76, left: "50%", transform: "translateX(-50%)",
+          position: "absolute", top: 64, left: "50%", transform: "translateX(-50%)",
           zIndex: 750, pointerEvents: "auto",
           background: "linear-gradient(135deg, rgba(239,68,68,0.95), rgba(185,28,28,0.95))",
           backdropFilter: "blur(14px)",
@@ -624,7 +629,11 @@ export default function App({ sessionId, userName, onLeave }) {
           color: "white", animation: "ping-enter 0.35s ease",
           maxWidth: "90vw", whiteSpace: "nowrap"
         }}>
-          <span style={{ fontSize: 16 }}>⚠️</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
           <div style={{ fontSize: 12, fontWeight: 700 }}>
             {strayMembers.length === 1 ? (
               <span><strong>{strayMembers[0].name}</strong> s'est éloigné(e) du groupe ({Math.round(getDistanceMeters(you.lat, you.lng, strayMembers[0].lat, strayMembers[0].lng))}m)</span>
@@ -637,7 +646,7 @@ export default function App({ sessionId, userName, onLeave }) {
 
       {/* Fullscreen View Containers — always mounted to keep Leaflet alive */}
       <div style={{
-        position: "absolute", inset: 0,
+        position: "absolute", top: 58, left: 0, right: 0, bottom: 0,
         visibility: viewMode === "map" ? "visible" : "hidden",
         pointerEvents: viewMode === "map" ? "auto" : "none",
         zIndex: viewMode === "map" ? 1 : 0,
@@ -654,7 +663,7 @@ export default function App({ sessionId, userName, onLeave }) {
         />
       </div>
       <div style={{
-        position: "absolute", inset: 0,
+        position: "absolute", top: 58, left: 0, right: 0, bottom: 0,
         visibility: viewMode === "radar" ? "visible" : "hidden",
         pointerEvents: viewMode === "radar" ? "auto" : "none",
         zIndex: viewMode === "radar" ? 1 : 0,
@@ -666,51 +675,58 @@ export default function App({ sessionId, userName, onLeave }) {
       {!isPickingRDV && (
         <div style={{
           position: "absolute", top: 0, left: 0, right: 0, zIndex: 600,
-          padding: "16px 20px",
+          padding: "12px 16px",
           display: "flex", alignItems: "center", justifyContent: "space-between",
-          background: "linear-gradient(to bottom, rgba(10,10,15,0.9) 0%, transparent 100%)",
-          backdropFilter: "blur(4px)"
+          background: "var(--surface)",
+          borderBottom: "1px solid var(--border)",
+          boxShadow: "0 2px 12px rgba(0,0,0,0.15)"
         }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <RifqaLogo size={28} layout="horizontal" />
             <div style={{
-              width: 36, height: 36, borderRadius: 10,
-              background: "linear-gradient(135deg, #6366F1, #8B5CF6)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              boxShadow: "0 0 20px rgba(99,102,241,0.35)"
+              fontSize: 10, color: "var(--text-dim)",
+              display: "flex", alignItems: "center", gap: 4,
+              background: "var(--surface2)",
+              padding: "4px 10px",
+              borderRadius: 20,
+              border: "1px solid var(--border)"
             }}>
-              <svg width="18" height="18" viewBox="0 0 32 32" fill="none">
-                <circle cx="16" cy="16" r="5" fill="white" />
-                <circle cx="16" cy="16" r="9" fill="none" stroke="white" strokeWidth="1.5" strokeDasharray="3 3" opacity="0.7" />
-              </svg>
-            </div>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 16, color: "white", letterSpacing: "-0.01em" }}>RIFQA</div>
               <div style={{
-                fontSize: 10, color: "rgba(255,255,255,0.5)",
-                display: "flex", alignItems: "center", gap: 4
-              }}>
-                <div style={{
-                  width: 6, height: 6, borderRadius: "50%",
-                  background: fbStatus === "online" ? "#10B981" : "#6366F1",
-                  boxShadow: fbStatus === "online" ? "0 0 6px #10B981" : "none"
-                }} />
-                {fbStatus === "online" ? `${activeMembers.length} membre${activeMembers.length > 1 ? "s" : ""}` : "Connexion…"}
-              </div>
+                width: 6, height: 6, borderRadius: "50%",
+                background: fbStatus === "online" ? "var(--success)" : "var(--accent2)",
+                boxShadow: fbStatus === "online" ? "0 0 6px var(--success)" : "none"
+              }} />
+              {fbStatus === "online" ? `${activeMembers.length} en direct` : "Connexion…"}
             </div>
           </div>
 
           {/* View Toggle */}
-          <div style={{ display: "flex", background: "rgba(255,255,255,0.15)", borderRadius: 14, padding: 4, backdropFilter: "blur(10px)", border: "1px solid rgba(255,255,255,0.1)" }}>
+          <div style={{ display: "flex", background: "var(--surface2)", borderRadius: 12, padding: 3, border: "1px solid var(--border)" }}>
             <button onClick={() => setViewMode("map")} style={{
-              background: viewMode === "map" ? "white" : "transparent",
-              color: viewMode === "map" ? "#111" : "white",
-              border: "none", borderRadius: 10, padding: "6px 14px", fontSize: 13, fontWeight: 700, transition: "all 0.2s"
-            }}>Carte</button>
+              background: viewMode === "map" ? "var(--accent)" : "transparent",
+              color: viewMode === "map" ? "#fff" : "var(--text-dim)",
+              border: "none", borderRadius: 9, padding: "5px 14px", fontSize: 12, fontWeight: 700, transition: "all 0.2s",
+              display: "flex", alignItems: "center", gap: 5
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/>
+                <line x1="9" y1="3" x2="9" y2="18"/>
+                <line x1="15" y1="6" x2="15" y2="21"/>
+              </svg>
+              Carte
+            </button>
             <button onClick={() => setViewMode("radar")} style={{
-              background: viewMode === "radar" ? "white" : "transparent",
-              color: viewMode === "radar" ? "#111" : "white",
-              border: "none", borderRadius: 10, padding: "6px 14px", fontSize: 13, fontWeight: 700, transition: "all 0.2s"
-            }}>Radar</button>
+              background: viewMode === "radar" ? "var(--accent)" : "transparent",
+              color: viewMode === "radar" ? "#fff" : "var(--text-dim)",
+              border: "none", borderRadius: 9, padding: "5px 14px", fontSize: 12, fontWeight: 700, transition: "all 0.2s",
+              display: "flex", alignItems: "center", gap: 5
+            }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="2"/>
+                <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/>
+              </svg>
+              Radar
+            </button>
           </div>
         </div>
       )}

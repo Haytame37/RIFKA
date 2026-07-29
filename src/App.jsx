@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import LandingPage from "./components/LandingPage.jsx";
 import JoinScreen from "./components/JoinScreen.jsx";
 import MainApp from "./MainApp.jsx";
 
@@ -11,12 +12,19 @@ function loadSaved() {
 
 export default function App() {
   const urlSession = new URLSearchParams(window.location.search).get("s");
+  const [authView, setAuthView] = useState("landing");
+  const [authTab, setAuthTab] = useState("signin");
   const [session, setSession] = useState(() => {
     const saved = loadSaved();
-    // If URL has a different session, force join screen
     if (urlSession && saved?.sessionId !== urlSession) return null;
     return saved;
   });
+
+  // Sync saved theme globally at app start
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("rifqa-theme") || "light";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+  }, []);
 
   function handleJoin(s) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
@@ -33,10 +41,27 @@ export default function App() {
       window.history.replaceState(null, "", window.location.pathname);
     } catch (_) {}
     setSession(null);
+    setAuthView("landing");
+    setAuthTab("signin");
+  }
+
+  function handleOpenAuth(tab = "signin") {
+    setAuthTab(tab);
+    setAuthView("login");
   }
 
   if (!session) {
-    return <JoinScreen onJoin={handleJoin} prefillSession={urlSession || ""} />;
+    if (authView === "login") {
+      return (
+        <JoinScreen
+          onJoin={handleJoin}
+          prefillSession={urlSession || ""}
+          defaultTab={authTab}
+          onBack={() => setAuthView("landing")}
+        />
+      );
+    }
+    return <LandingPage onOpenAuth={handleOpenAuth} prefillSession={urlSession || ""} />;
   }
 
   return (

@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300;0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700;0,14..32,800;1,14..32,400&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300;0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700;0,14..32,800;1,14..32,400&family=Space+Grotesk:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800;900&display=swap');
+@import "tailwindcss";
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -7,6 +9,7 @@
 }
 
 :root {
+  /* App map & leaflet vars (unchanged) */
   --bg:        #0A0A0F;
   --surface:   #13131A;
   --surface2:  #1C1C26;
@@ -23,16 +26,74 @@
   --warning:   #F59E0B;
   --danger:    #EF4444;
   --map-h:     calc(100vh - 0px);
-  
+
+  /* Landing page theme tokens — DARK default */
+  --lp-bg:          #050811;
+  --lp-bg-section:  #080C18;
+  --lp-bg-card:     rgba(11,15,30,0.85);
+  --lp-bg-card-s:   #0B0F1E;
+  --lp-bg-footer:   #030509;
+  --lp-bg-input:    #0D111F;
+  --lp-text:        #F1F5F9;
+  --lp-text-2:      #94A3B8;
+  --lp-text-3:      #64748B;
+  --lp-text-4:      #475569;
+  --lp-border:      rgba(255,255,255,0.08);
+  --lp-border-2:    rgba(255,255,255,0.12);
+  --lp-header-bg:   rgba(5,8,17,0.92);
+  --lp-accent:      #2563EB;
+  --lp-accent-l:    #3B82F6;
+
   font-family: 'Inter', system-ui, sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   color-scheme: dark;
+}
+
+/* ── LIGHT THEME OVERRIDE (GLOBAL APP & LANDING PAGE) ── */
+[data-theme="light"] {
+  /* Main app tokens */
+  --bg:          #F8FAFC;
+  --surface:     #FFFFFF;
+  --surface2:    #F1F5F9;
+  --surface3:    #E2E8F0;
+  --border:      #CBD5E1;
+  --border2:     #94A3B8;
+  --text:        #0F172A;
+  --text-dim:    #475569;
+  --text-faint:  #64748B;
+  --accent:      #2563EB;
+  --accent2:     #3B82F6;
+  --accent-glow: rgba(37,99,235,0.15);
+
+  /* Landing page tokens */
+  --lp-bg:          #F8FAFC;
+  --lp-bg-section:  #F1F5F9;
+  --lp-bg-card:     #FFFFFF;
+  --lp-bg-card-s:   #FFFFFF;
+  --lp-bg-footer:   #E2E8F0;
+  --lp-bg-input:    #FFFFFF;
+  --lp-text:        #0F172A;
+  --lp-text-2:      #475569;
+  --lp-text-3:      #64748B;
+  --lp-text-4:      #94A3B8;
+  --lp-border:      rgba(0,0,0,0.08);
+  --lp-border-2:    rgba(0,0,0,0.12);
+  --lp-header-bg:   rgba(248,250,252,0.92);
+  --lp-accent:      #2563EB;
+  --lp-accent-l:    #3B82F6;
+
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 html, body, #root {
   width: 100%;
-  height: 100%;
-  overflow: hidden;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--bg);
 }
 
@@ -159,3 +220,33 @@ input {
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+
+/* Responsive Landing Page Styles */
+@media (max-width: 900px) {
+  .desktop-nav {
+    display: none !important;
+  }
+  .sm-only {
+    display: none !important;
+  }
+  .hero-grid {
+    grid-template-columns: 1fr !important;
+    gap: 40px !important;
+  }
+  .security-grid {
+    grid-template-columns: 1fr !important;
+    padding: 32px 24px !important;
+  }
+  .features-grid {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .steps-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 580px) {
+  .features-grid {
+    grid-template-columns: 1fr !important;
+  }
+}

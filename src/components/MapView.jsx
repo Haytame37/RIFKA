@@ -431,7 +431,7 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
         <div
           onClick={centerOnRDV}
           style={{
-            position: "absolute", top: 76, left: "50%", transform: "translateX(-50%)",
+            position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)",
             zIndex: 800, cursor: "pointer",
             background: "linear-gradient(135deg, rgba(79, 70, 229, 0.98), rgba(124, 58, 237, 0.98))",
             backdropFilter: "blur(18px)",
@@ -473,7 +473,7 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
 
       {/* Map action buttons */}
       <div style={{
-        position: "absolute", top: 100, right: 16, zIndex: 800,
+        position: "absolute", top: 16, right: 16, zIndex: 800,
         display: "flex", flexDirection: "column", gap: 14
       }}>
         <div style={{ display: "flex", flexDirection: "column", borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 24px rgba(0,0,0,0.3)" }}>

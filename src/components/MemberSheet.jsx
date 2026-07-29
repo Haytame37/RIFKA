@@ -38,20 +38,22 @@ function Avatar({ name, color, size = 44, isYou }) {
 }
 
 function ActionBtn({ icon, label, onClick, primary, danger, accent }) {
-  let bg = "rgba(255, 255, 255, 0.08)";
-  let border = "rgba(255, 255, 255, 0.12)";
-  let color = "#FFFFFF";
+  let bg = "var(--surface2)";
+  let border = "var(--border)";
+  let color = "var(--text)";
 
   if (primary) {
     bg = "linear-gradient(135deg, #6366F1, #8B5CF6)";
     border = "rgba(99, 102, 241, 0.5)";
+    color = "#FFFFFF";
   } else if (danger) {
     bg = "linear-gradient(135deg, #EF4444, #DC2626)";
     border = "rgba(239, 68, 68, 0.5)";
+    color = "#FFFFFF";
   } else if (accent) {
-    bg = "linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.25))";
+    bg = "linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(5, 150, 105, 0.2))";
     border = "rgba(16, 185, 129, 0.4)";
-    color = "#34D399";
+    color = "#059669";
   }
 
   return (
@@ -63,11 +65,11 @@ function ActionBtn({ icon, label, onClick, primary, danger, accent }) {
         background: bg, border: `1px solid ${border}`,
         color: color, fontWeight: 700, fontSize: 13,
         whiteSpace: "nowrap", cursor: "pointer",
-        boxShadow: primary || danger ? "0 4px 14px rgba(0,0,0,0.3)" : "none",
+        boxShadow: primary || danger ? "0 4px 14px rgba(0,0,0,0.2)" : "none",
         transition: "all 0.2s"
       }}
     >
-      <span style={{ fontSize: 15 }}>{icon}</span>
+      {icon}
       <span>{label}</span>
     </button>
   );
@@ -95,11 +97,10 @@ export default function MemberSheet({
       position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 700,
       maxHeight: open ? "58vh" : "58px",
       display: "flex", flexDirection: "column",
-      background: "rgba(15, 18, 30, 0.94)",
-      backdropFilter: "blur(24px)",
-      borderTop: "1px solid rgba(255,255,255,0.15)",
+      background: "var(--surface)",
+      borderTop: "1px solid var(--border)",
       borderRadius: "24px 24px 0 0",
-      boxShadow: "0 -10px 40px rgba(0,0,0,0.7), 0 0 25px rgba(99,102,241,0.15)",
+      boxShadow: "0 -8px 30px rgba(0,0,0,0.15)",
       transition: "max-height 0.35s cubic-bezier(0.22, 1, 0.36, 1)",
       overflow: "hidden"
     }}>
@@ -113,34 +114,44 @@ export default function MemberSheet({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 32, height: 4, background: "rgba(255,255,255,0.3)", borderRadius: 99 }} />
+          <div style={{ width: 32, height: 4, background: "var(--border2)", borderRadius: 99 }} />
           
           {/* Tab buttons in header */}
-          <div style={{ display: "flex", background: "rgba(0,0,0,0.4)", padding: 3, borderRadius: 12, border: "1px solid rgba(255,255,255,0.1)" }} onClick={e => e.stopPropagation()}>
+          <div style={{ display: "flex", background: "var(--surface2)", padding: 3, borderRadius: 12, border: "1px solid var(--border)" }} onClick={e => e.stopPropagation()}>
             <button
               onClick={() => { setActiveTab("members"); if (!open) setOpen(true); }}
               style={{
                 padding: "4px 12px", fontSize: 12, fontWeight: 800, border: "none", borderRadius: 9, cursor: "pointer",
-                background: activeTab === "members" ? "linear-gradient(135deg, #6366F1, #8B5CF6)" : "transparent",
-                color: activeTab === "members" ? "#FFFFFF" : "rgba(255,255,255,0.6)",
-                transition: "all 0.2s"
+                background: activeTab === "members" ? "var(--accent)" : "transparent",
+                color: activeTab === "members" ? "#FFFFFF" : "var(--text-dim)",
+                transition: "all 0.2s",
+                display: "flex", alignItems: "center", gap: 5
               }}
             >
-              👥 Membres ({members.length})
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+              Membres ({members.length})
             </button>
             <button
               onClick={() => { setActiveTab("chat"); if (!open) setOpen(true); }}
               style={{
                 padding: "4px 12px", fontSize: 12, fontWeight: 800, border: "none", borderRadius: 9, cursor: "pointer",
-                background: activeTab === "chat" ? "linear-gradient(135deg, #6366F1, #8B5CF6)" : "transparent",
-                color: activeTab === "chat" ? "#FFFFFF" : "rgba(255,255,255,0.6)",
+                background: activeTab === "chat" ? "var(--accent)" : "transparent",
+                color: activeTab === "chat" ? "#FFFFFF" : "var(--text-dim)",
                 display: "flex", alignItems: "center", gap: 5,
                 transition: "all 0.2s"
               }}
             >
-              <span>💬 Chat</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              </svg>
+              Chat
               {messages.length > 0 && (
-                <span style={{ fontSize: 10, background: "rgba(255,255,255,0.25)", padding: "1px 6px", borderRadius: 8 }}>
+                <span style={{ fontSize: 10, background: "rgba(255,255,255,0.2)", padding: "1px 6px", borderRadius: 8 }}>
                   {messages.length}
                 </span>
               )}
@@ -148,8 +159,8 @@ export default function MemberSheet({
           </div>
 
           {meetingPoint && activeTab === "members" && (
-            <span style={{ fontSize: 11, background: "rgba(16,185,129,0.25)", color: "#10B981", padding: "2px 8px", borderRadius: 10, fontWeight: 700 }}>
-              📍 RDV
+            <span style={{ fontSize: 11, background: "rgba(16,185,129,0.15)", color: "var(--success)", padding: "2px 8px", borderRadius: 10, fontWeight: 700, border: "1px solid rgba(16,185,129,0.25)" }}>
+              RDV
             </span>
           )}
         </div>
@@ -159,7 +170,7 @@ export default function MemberSheet({
           <div style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "4px 10px", borderRadius: 20,
-            background: geoStatus === "live" ? "rgba(16,185,129,0.15)" : "rgba(99,102,241,0.15)",
+            background: geoStatus === "live" ? "rgba(16,185,129,0.12)" : "rgba(99,102,241,0.12)",
             border: `1px solid ${geoStatus === "live" ? "rgba(16,185,129,0.3)" : "rgba(99,102,241,0.3)"}`,
           }}>
             <div style={{
@@ -172,7 +183,7 @@ export default function MemberSheet({
             </span>
           </div>
 
-          <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 12, fontWeight: 800, padding: "2px 6px" }}>
+          <span style={{ color: "var(--text-dim)", fontSize: 12, fontWeight: 800, padding: "2px 6px" }}>
             {open ? "▼" : "▲"}
           </span>
         </div>
@@ -196,11 +207,11 @@ export default function MemberSheet({
         <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", paddingBottom: 16 }}>
           {/* Action bar */}
           <div style={{ display: "flex", gap: 10, padding: "6px 20px 14px", overflowX: "auto", flexShrink: 0 }}>
-            <ActionBtn icon="📋" label="Inviter" onClick={onInvite} primary />
-            <ActionBtn icon="📍" label="+ Proposer RDV" onClick={onSetMeetingPoint} accent />
-            <ActionBtn icon="⚡" label="RDV Central" onClick={onComputeOptimalPoint} accent />
-            <ActionBtn icon="🚨" label="REGROUP" onClick={onRegroup} danger />
-            <ActionBtn icon="🚪" label="Quitter" onClick={onLeave} />
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>} label="Inviter" onClick={onInvite} primary />
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>} label="+ RDV" onClick={onSetMeetingPoint} accent />
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>} label="RDV Central" onClick={onComputeOptimalPoint} accent />
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>} label="REGROUP" onClick={onRegroup} danger />
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>} label="Quitter" onClick={onLeave} />
           </div>
 
           {/* 📍 Active Group RDV Status Card */}
@@ -208,18 +219,18 @@ export default function MemberSheet({
             {meetingPoint ? (
               <div style={{
                 padding: "12px 14px", borderRadius: 16,
-                background: "linear-gradient(135deg, rgba(99,102,241,0.2), rgba(139,92,246,0.15))",
-                border: "1px solid rgba(99,102,241,0.4)",
+                background: "var(--surface2)",
+                border: "1px solid rgba(99,102,241,0.35)",
                 display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10
               }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 10, fontWeight: 800, color: "#A5B4FC", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 2 }}>
-                    📍 Point de RDV du Groupe
+                  <div style={{ fontSize: 10, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 2 }}>
+                    Point de RDV du Groupe
                   </div>
-                  <div style={{ fontWeight: 800, fontSize: 14, color: "white", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div style={{ fontWeight: 800, fontSize: 14, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {meetingPoint.name || "Point de rassemblement"}
                   </div>
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>
                     Défini par {meetingPoint.setBy || "un membre"}
                   </div>
                 </div>
@@ -229,8 +240,8 @@ export default function MemberSheet({
                     onClick={onClearMeetingPoint}
                     title="Retirer ce point de RDV"
                     style={{
-                      padding: "6px 12px", borderRadius: 10, fontSize: 11, fontWeight: 700, border: "none", cursor: "pointer",
-                      background: "rgba(239,68,68,0.2)", color: "#EF4444", flexShrink: 0,
+                      padding: "6px 12px", borderRadius: 10, fontSize: 11, fontWeight: 700, border: "1px solid rgba(239,68,68,0.3)", cursor: "pointer",
+                      background: "rgba(239,68,68,0.1)", color: "#EF4444", flexShrink: 0,
                       transition: "all 0.15s"
                     }}
                   >
@@ -243,16 +254,16 @@ export default function MemberSheet({
                 onClick={onSetMeetingPoint}
                 style={{
                   padding: "10px 14px", borderRadius: 14,
-                  background: "rgba(255,255,255,0.04)",
-                  border: "1px dashed rgba(255,255,255,0.15)",
+                  background: "var(--surface2)",
+                  border: "1px dashed var(--border2)",
                   display: "flex", alignItems: "center", justifyContent: "space-between",
                   cursor: "pointer"
                 }}
               >
-                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", fontWeight: 600 }}>
-                  📍 Aucun RDV défini pour le groupe
+                <div style={{ fontSize: 12, color: "var(--text-dim)", fontWeight: 600 }}>
+                  Aucun RDV défini pour le groupe
                 </div>
-                <span style={{ fontSize: 11, color: "#A5B4FC", fontWeight: 700 }}>
+                <span style={{ fontSize: 11, color: "var(--accent)", fontWeight: 700 }}>
                   + Définir
                 </span>
               </div>
@@ -261,8 +272,8 @@ export default function MemberSheet({
 
           {/* Members list */}
           <div style={{ padding: "0 20px" }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: "rgba(255,255,255,0.4)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
-              👥 Membres ({members.length})
+            <div style={{ fontSize: 11, fontWeight: 800, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
+              Membres ({members.length})
             </div>
             {members.map((m) => {
               const dist = distBetween(you, m);
@@ -271,18 +282,18 @@ export default function MemberSheet({
                 <div key={m.id} style={{
                   display: "flex", alignItems: "center", gap: 12,
                   padding: "8px 0",
-                  borderBottom: "1px solid rgba(255,255,255,0.06)",
+                  borderBottom: "1px solid var(--border)",
                 }}>
                   <Avatar name={m.name} color={m.color} isYou={m.isYou} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{
-                      fontWeight: 600, fontSize: 14, color: "white",
+                      fontWeight: 600, fontSize: 14, color: "var(--text)",
                       display: "flex", alignItems: "center", gap: 6
                     }}>
                       {m.name}
-                      {m.isYou && <span style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", fontWeight: 400 }}>(vous)</span>}
+                      {m.isYou && <span style={{ fontSize: 10, color: "var(--text-faint)", fontWeight: 400 }}>(vous)</span>}
                     </div>
-                    <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 1 }}>
+                    <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 1 }}>
                       {m.isYou
                         ? (geoStatus === "live" ? `GPS en direct · ±${geoAccuracy}m` : "Obtention GPS…")
                         : (dist ? `À ${dist}` : "Position en attente…")}
@@ -294,14 +305,24 @@ export default function MemberSheet({
                       disabled={isPinging}
                       style={{
                         padding: "5px 12px", borderRadius: 20,
-                        background: isPinging ? "rgba(255,255,255,0.1)" : "rgba(99,102,241,0.2)",
-                        border: `1px solid ${isPinging ? "rgba(255,255,255,0.1)" : "rgba(99,102,241,0.5)"}`,
-                        color: isPinging ? "rgba(255,255,255,0.4)" : "#A5B4FC",
+                        background: isPinging ? "var(--surface2)" : "rgba(99,102,241,0.15)",
+                        border: `1px solid ${isPinging ? "var(--border)" : "rgba(99,102,241,0.4)"}`,
+                        color: isPinging ? "var(--text-faint)" : "var(--accent)",
                         fontSize: 11, fontWeight: 600, flexShrink: 0,
-                        transition: "all 0.2s"
+                        transition: "all 0.2s", display: "flex", alignItems: "center", gap: 4
                       }}
                     >
-                      {isPinging ? "Envoyé ✓" : "🔔 Ping"}
+                      {isPinging ? (
+                        "Envoyé ✓"
+                      ) : (
+                        <>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                          </svg>
+                          Ping
+                        </>
+                      )}
                     </button>
                   )}
                 </div>

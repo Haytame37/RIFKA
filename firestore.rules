@@ -79,13 +79,13 @@ service cloud.firestore {
       match /meta/{kind} {
         function validMeta(metaKind, d) {
           return (metaKind == 'regroup'
-                    && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt'])
+                    && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt', 'expireAt'])
                     && d.id is int && d.active is bool
                     && d.triggeredBy == request.auth.uid
                     && shortString(d.triggeredByName, 40)
                     && d.triggeredAt == request.time)
             || (metaKind == 'meetingPoint'
-                    && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt'])
+                    && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt', 'expireAt'])
                     && (d.active == false
                         || (d.active == true
                             && d.lat is number && latOrNull(d.lat)
@@ -95,7 +95,7 @@ service cloud.firestore {
                             && d.setByUid == request.auth.uid
                             && d.updatedAt == request.time)))
             || (metaKind == 'ping'
-                    && d.keys().hasOnly(['pingId', 'to', 'from', 'ts'])
+                    && d.keys().hasOnly(['pingId', 'to', 'from', 'ts', 'expireAt'])
                     && d.pingId is int
                     && d.to is string
                     && exists(/databases/$(database)/documents/sessions/$(sid)/members/$(d.to))
@@ -104,7 +104,10 @@ service cloud.firestore {
         }
 
         allow read: if isMember(sid);
-        allow write: if isMember(sid) && kind in ['regroup', 'meetingPoint', 'ping'] && validMeta(kind, request.resource.data);
+        allow write: if isMember(sid)
+          && kind in ['regroup', 'meetingPoint', 'ping']
+          && validMeta(kind, request.resource.data)
+          && (!('expireAt' in request.resource.data) || validExpiry(request.resource.data.expireAt));
       }
 
       match /messages/{messageId} {

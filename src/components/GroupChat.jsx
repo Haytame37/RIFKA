@@ -213,6 +213,8 @@ export default function GroupChat({ myUid, onSendMessage, messages }) {
         {/* Quick toggle */}
         <button
           onClick={() => setShowQuick(v => !v)}
+          aria-label="Réponses rapides"
+          aria-expanded={showQuick}
           style={{
             width: 38, height: 38, borderRadius: 12, flexShrink: 0,
             background: showQuick ? "rgba(99,102,241,0.25)" : "var(--surface2)",
@@ -243,6 +245,7 @@ export default function GroupChat({ myUid, onSendMessage, messages }) {
             onChange={e => setText(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Message au groupe…"
+            aria-label="Message au groupe"
             maxLength={300}
             style={{
               flex: 1, background: "none", border: "none",
@@ -256,6 +259,7 @@ export default function GroupChat({ myUid, onSendMessage, messages }) {
         <button
           onClick={() => handleSend()}
           disabled={!text.trim()}
+          aria-label="Envoyer"
           style={{
             width: 38, height: 38, borderRadius: 12, flexShrink: 0,
             background: text.trim()

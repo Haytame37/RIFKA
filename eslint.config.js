@@ -4,7 +4,7 @@ import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
-  { ignores: ["dist/**", "coverage/**", "node_modules/**", "android/**", "ios/**"] },
+  { ignores: ["dist/**", "coverage/**", "node_modules/**", "android/**", "ios/**", "dist-e2e/**", "playwright-report/**", "test-results/**"] },
   js.configs.recommended,
   {
     files: ["**/*.{js,jsx}"],
@@ -27,7 +27,7 @@ export default [
     },
   },
   {
-    files: ["tests/**/*.js", "*.config.js", "public/sw.js"],
+    files: ["tests/**/*.js", "e2e/**/*.js", "*.config.js", "public/sw.js"],
     languageOptions: { globals: { ...globals.node, ...globals.serviceworker } },
   },
 ];

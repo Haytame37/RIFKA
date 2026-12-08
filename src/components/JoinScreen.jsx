@@ -4,6 +4,8 @@ import RifqaLogo from "./RifqaLogo.jsx";
 import { auth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, signInAnonymously } from "../config/firebase.js";
 import { LANGUAGES, TRANSLATIONS } from "../config/i18n.js";
 import { createSessionId, normalizeSessionCode, isValidSessionId } from "../lib/session.js";
+import { publicPageUrl, isNative } from "../lib/platform.js";
+import DeleteAccount from "./DeleteAccount.jsx";
 
 function authErrorMessage(err) {
   switch (err?.code) {
@@ -28,7 +30,8 @@ function authErrorMessage(err) {
   }
 }
 
-export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "signin", onBack }) {
+export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "signin", onBack, openDeleteAccount = false }) {
+  const [showDelete, setShowDelete] = useState(openDeleteAccount);
   const [tab, setTab] = useState(defaultTab === "guest" ? "guest" : defaultTab); // "signin" | "signup" | "guest"
   
   // Theme state
@@ -204,6 +207,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           }}>
             <Globe size={14} style={{ color: "var(--lp-text-3)" }} />
             <select
+              aria-label="Langue"
               value={lang}
               onChange={(e) => {
                 setLang(e.target.value);
@@ -562,9 +566,23 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           textAlign: "center", marginTop: 20, fontSize: 11,
           color: "var(--lp-text-3)", lineHeight: 1.6
         }}>
-          🔒 {t.guestNotice}
+          🔒 {isNative ? t.guestNoticeApp : t.guestNotice}
         </p>
+
+        <nav aria-label="Informations légales" style={{
+          display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "6px 14px",
+          marginTop: 12, fontSize: 12,
+        }}>
+          <a href={publicPageUrl("/privacy.html")} style={legalLink}>Confidentialité</a>
+          <a href={publicPageUrl("/terms.html")} style={legalLink}>Conditions d'utilisation</a>
+          <button type="button" onClick={() => setShowDelete(true)} style={{ ...legalLink, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>
+            Supprimer mon compte
+          </button>
+        </nav>
       </div>
+      {showDelete && <DeleteAccount onClose={() => setShowDelete(false)} />}
     </div>
   );
 }
+
+const legalLink = { color: "var(--lp-text-3)", textDecoration: "underline", fontSize: 12 };

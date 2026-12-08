@@ -122,6 +122,7 @@ export const TRANSLATIONS = {
     "inviteCodeLabel": "Code d'invitation",
     "continueGuest": "Continuer en mode invité",
     "guestNotice": "Connexion sécurisée · GPS uniquement quand l'application est ouverte",
+    "guestNoticeApp": "Connexion sécurisée · Position visible par votre groupe uniquement, jusqu'à ce que vous le quittiez",
     "appMap": "Carte",
     "appRadar": "Radar",
     "appLive": "en direct",
@@ -327,6 +328,7 @@ export const TRANSLATIONS = {
     "inviteCodeLabel": "Invite Code",
     "continueGuest": "Continue in guest mode",
     "guestNotice": "Secure connection · GPS only when the application is open",
+    "guestNoticeApp": "Secure connection · Position visible to your group only, until you leave it",
     "appMap": "Map",
     "appRadar": "Radar",
     "appLive": "live",
@@ -532,6 +534,7 @@ export const TRANSLATIONS = {
     "inviteCodeLabel": "Código de Invitación",
     "continueGuest": "Continuar en modo invitado",
     "guestNotice": "Conexión segura · GPS solo cuando la aplicación está abierta",
+    "guestNoticeApp": "Conexión segura · Posición visible solo para tu grupo, hasta que salgas",
     "appMap": "Mapa",
     "appRadar": "Radar",
     "appLive": "en vivo",
@@ -736,7 +739,8 @@ export const TRANSLATIONS = {
     "nameLabel": "الاسم الأول أو اللقب",
     "inviteCodeLabel": "رمز الدعوة",
     "continueGuest": "المتابعة في وضع الضيف",
-    "guestNotice": "اتصال آمن · يعمل الـ GPS فقط عند فتح التطبيق"
+    "guestNotice": "اتصال آمن · يعمل الـ GPS فقط عند فتح التطبيق",
+    "guestNoticeApp": "اتصال آمن · موقعك مرئي لمجموعتك فقط، إلى أن تغادرها"
   }
 };
 

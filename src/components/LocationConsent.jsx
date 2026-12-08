@@ -1,3 +1,5 @@
+import { publicPageUrl } from "../lib/platform.js";
+
 // Shown once in the Android app, before Android's own permission prompts.
 // Google Play requires a "prominent disclosure" like this one before an app
 // collects location while it is not on screen.
@@ -65,6 +67,10 @@ export default function LocationConsent({ onAccept, onDecline }) {
             </span>
           </div>
         </div>
+
+        <p style={{ fontSize: 12, textAlign: "center", marginBottom: 14 }}>
+          <a href={publicPageUrl("/privacy.html")} style={{ color: "var(--accent2)" }}>Politique de confidentialité</a>
+        </p>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <button onClick={onAccept} style={{

@@ -11,3 +11,8 @@ export function inviteLink(sessionId) {
   const local = isNative || hostname === "localhost" || hostname === "127.0.0.1";
   return `${local ? PUBLIC_APP_URL : origin}/?s=${encodeURIComponent(sessionId)}`;
 }
+
+/** Legal pages: on the website a normal link, in the app the public site (opens the browser). */
+export function publicPageUrl(path) {
+  return isNative ? `${PUBLIC_APP_URL}${path}` : path;
+}

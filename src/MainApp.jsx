@@ -245,7 +245,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   useEffect(() => { geoRef.current = geo; }, [geo]);
 
   // ── Publish my position ─────────────────────────────────────────────────────
-  // Checked every 2 s, written only on real movement (≥ 5 m) or as a 15 s heartbeat.
+  // Checked every 2 s, written only on real movement (≥ 10 m) or as a 15 s heartbeat.
   const lastWriteRef = useRef(null);
   useEffect(() => {
     if (fbStatus !== "online") return;
@@ -450,6 +450,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       triggeredBy: myUid.current,
       triggeredByName: userName,
       triggeredAt: serverTimestamp(),
+      expireAt: expiryDate(),
     }).catch(console.error);
     handleSendMessage(`🚨 REGROUPEMENT URGENT demandé par ${userName} !`, "system");
   }
@@ -460,7 +461,8 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       pingId,
       to: targetUid,
       from: userName,
-      ts: Date.now()
+      ts: Date.now(),
+      expireAt: expiryDate(),
     }).catch(console.error);
   }
 
@@ -477,6 +479,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
         setBy: userName,
         setByUid: uid,
         updatedAt: serverTimestamp(),
+        expireAt: expiryDate(),
       });
       const ptName = place.name ?? "Point de RDV";
       setPingToast(`📍 RDV du groupe fixé à "${ptName}"`);

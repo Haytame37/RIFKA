@@ -38,9 +38,10 @@ export function isFreshEvent(eventTimeMs, now = Date.now()) {
 
 /**
  * Decides whether a new position is worth writing: on significant movement, or
- * as a heartbeat. Cuts Firestore writes by ~4x versus writing every 4 seconds.
+ * as a heartbeat. 10 m is finer than GPS noise in a medina and keeps a walking user
+ * at ~500 writes/hour instead of 900 (see LAUNCH.md for the cost model).
  */
-export function shouldWritePosition({ last, next, now, minMoveMeters = 5, distanceFn }) {
+export function shouldWritePosition({ last, next, now, minMoveMeters = 10, distanceFn }) {
   if (!last) return true;
   if (now - last.at >= HEARTBEAT_MS) return true;
   if (next.lat == null || last.lat == null) return next.lat !== last.lat;

@@ -1,12 +1,12 @@
 import { initializeApp } from "firebase/app";
 import { Capacitor } from "@capacitor/core";
 import {
-  getFirestore, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
+  getFirestore, connectFirestoreEmulator, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
   query, orderBy, limitToLast,
 } from "firebase/firestore";
 import {
-  getAuth, initializeAuth, indexedDBLocalPersistence, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  updateProfile, onAuthStateChanged,
+  getAuth, connectAuthEmulator, initializeAuth, indexedDBLocalPersistence, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  updateProfile, onAuthStateChanged, deleteUser,
 } from "firebase/auth";
 
 // The Firebase web config is NOT a secret: it ships in every browser bundle and only
@@ -31,9 +31,15 @@ const auth = Capacitor.isNativePlatform()
   ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
   : getAuth(app);
 
+// Local emulators for end-to-end tests (`npm run test:e2e`): never touch real data.
+if (env.VITE_USE_EMULATORS === "true") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
+
 export {
   firebaseConfig, db, auth,
-  signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, onAuthStateChanged,
+  signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, onAuthStateChanged, deleteUser,
   doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
   query, orderBy, limitToLast,
 };

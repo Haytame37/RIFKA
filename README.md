@@ -126,6 +126,9 @@ Open http://localhost:5173. Geolocation needs HTTPS or `localhost`; to test on a
 | `npm run lint` | ESLint (React + hooks rules) |
 | `npm test` | Unit tests (geometry, presence, session ids, HTML escaping) |
 | `npm run test:rules` | Firestore security-rules tests in the emulator |
+| `npm run test:e2e:ui` | Playwright UI + accessibility tests (no backend) |
+| `npm run test:e2e` | All end-to-end tests, incl. 3-phone real-time scenarios (Firebase emulators) |
+| `npm run test:all` | Everything above |
 | `npm run check` | Lint + tests + production build |
 | `npm run deploy` | `check`, then deploy hosting and Firestore rules |
 | `npm run android:sync` | Build the web app and copy it into the Android project |
@@ -188,7 +191,7 @@ sessions/{groupId}/meta/ping          pingId, to, from, ts
 sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expireAt
 ```
 
-**Sync strategy**: each phone checks its position every 2 s and writes only when it moved 5 m or more, plus a heartbeat every 15 s. A member with no heartbeat for 45 s is shown offline. Routes are recomputed only when a member moved 25 m (yourself) or 60 m (others), not on every update.
+**Sync strategy**: each phone checks its position every 2 s and writes only when it moved 10 m or more, plus a heartbeat every 15 s. A member with no heartbeat for 45 s is shown offline. Routes are recomputed only when a member moved 25 m (yourself) or 60 m (others), not on every update.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -202,11 +205,12 @@ Location is sensitive data, so access is enforced on the server by [`firestore.r
 - Member names and place names are **HTML-escaped** before they reach the map.
 - Chat messages are immutable.
 
-**Data retention**: *Quitter* deletes your position immediately. Positions and messages also carry an `expireAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
+**Data retention**: *Quitter* deletes your position immediately. Positions, messages, meeting points and alerts also carry an `expireAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
 
 ```bash
 gcloud firestore fields ttls update expireAt --collection-group=members  --enable-ttl --project=rifka-demo
 gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --project=rifka-demo
+gcloud firestore fields ttls update expireAt --collection-group=meta     --enable-ttl --project=rifka-demo
 ```
 
 The Firebase web config in `src/config/firebase.js` is public by design: it identifies the project, it does not grant access.
@@ -224,8 +228,11 @@ The web app wrapped with Capacitor. On top of the website it keeps sharing your 
 ## Tests & CI
 
 - **Unit tests** (`npm test`): geometry (distances, bearings, geometric median beats the average), presence and heartbeat rules, write throttling, group ids, invite-link parsing, HTML escaping.
+- **End-to-end tests** (`npm run test:e2e`): Playwright on an emulated Pixel 7. Three phones join the same group and exercise the invite link, stray warning, chat, ping, REGROUP, meeting point, late joiner and *Quitter*, plus axe accessibility scans (WCAG 2.1 AA) of every screen.
 - **Security-rules tests** (`npm run test:rules`): outsiders can't read a group, nobody can write someone else's position or scrape all groups, invalid data is rejected, messages are immutable, and more.
 - **GitHub Actions** runs lint, unit tests, the rules tests in the Firestore emulator and a production build on every push and pull request, and builds the Android APK.
+
+Pre-launch report (test results, blockers, costs, Google Play checklist): [LAUNCH.md](LAUNCH.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

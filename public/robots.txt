@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /?s=
+
+Sitemap: https://rifka-demo.web.app/sitemap.xml

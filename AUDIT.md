@@ -41,7 +41,7 @@ Point de départ : commit `508a7eff` de `main`.
 | 14 | Itinéraires : à chaque mise à jour GPS de n'importe quel membre, chaque téléphone redemandait l'itinéraire de tous les membres (N² requêtes toutes les 4 s). Quota GraphHopper gratuit épuisé en quelques minutes. | Cache par membre, nouvel itinéraire seulement après 25 m (soi) / 60 m (autres) ou si le RDV change. Réponses obsolètes ignorées. | FAIT, NON VÉRIFIÉ (APIs injoignables) |
 | 15 | Le repli OSRM (`router.project-osrm.org`) n'a que le profil **voiture** : il renvoyait des trajets en voiture affichés « à pied ». | Serveur OSRM *foot* de FOSSGIS (`routing.openstreetmap.de/routed-foot`). | FAIT, NON VÉRIFIÉ |
 | 16 | « RDV Central » : moyenne des positions présentée comme « minimisant la distance totale (Dijkstra) ». C'est faux : la moyenne minimise la somme des distances **au carré**, et il n'y a pas de Dijkstra. | Médiane géométrique (algorithme de Weiszfeld), qui minimise vraiment la distance totale. Un test le prouve sur un groupe avec un membre éloigné. | FAIT + VÉRIFIÉ (tests) |
-| 17 | Écritures Firestore toutes les 4 s même immobile (≈ 900 écritures/heure/personne ; le quota gratuit de 20 000/jour tient ~22 personnes-heures). | Écriture seulement si déplacement ≥ 5 m, sinon heartbeat toutes les 15 s (environ 4 fois moins d'écritures). | FAIT + VÉRIFIÉ (tests) |
+| 17 | Écritures Firestore toutes les 4 s même immobile (≈ 900 écritures/heure/personne ; le quota gratuit de 20 000/jour tient ~22 personnes-heures). | Écriture seulement si déplacement ≥ 10 m, sinon heartbeat toutes les 15 s (immobile : 240 écritures/h au lieu de 900 ; en marchant : ~500/h). | FAIT + VÉRIFIÉ (tests) |
 | 18 | Les notifications système utilisaient `new Notification()`, qui lève une erreur sur Chrome Android. Le README promettait des alertes sur téléphone verrouillé. | Service worker + `showNotification()`. README honnête : un vrai push (téléphone verrouillé) demande FCM, à la feuille de route. | FAIT, NON VÉRIFIÉ (à tester sur Android) |
 | 19 | Un membre sans GPS était dessiné à une position **inventée** à côté de soi (aléatoire, qui sautait à chaque rendu). | Pas de marqueur sans GPS (le membre reste dans la liste). | FAIT, NON VÉRIFIÉ |
 | 20 | Les étiquettes « ⚠️ Éloigné » ne se mettaient jamais à jour (créées une seule fois). | Mise à jour de l'infobulle à chaque changement. | FAIT, NON VÉRIFIÉ |
@@ -70,6 +70,7 @@ Point de départ : commit `508a7eff` de `main`.
    ```bash
    gcloud firestore fields ttls update expireAt --collection-group=members  --enable-ttl --project=rifka-demo
    gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --project=rifka-demo
+   gcloud firestore fields ttls update expireAt --collection-group=meta     --enable-ttl --project=rifka-demo
    ```
 5. **Purger les anciennes données** (créées avant le correctif, sans `expireAt`) : Firestore Console > supprimer la collection `sessions`.
 6. **GraphHopper** : régénérer la clé (l'ancienne est publique dans l'historique git), la restreindre au domaine `rifka-demo.web.app`, la mettre dans `.env.local` et dans le secret GitHub `VITE_GRAPHHOPPER_KEY`.

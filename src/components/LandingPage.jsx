@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import {
   MapPin, Radio, Shield, Zap, MessageSquare, ChevronDown,
   ArrowRight, Smartphone, Lock, CheckCircle2,
@@ -51,7 +51,7 @@ function RadarWidget() {
         <span style={{ marginTop:4, fontSize:10, fontWeight:700, color:"var(--lp-text)", background:"var(--lp-bg-card-s)", padding:"2px 7px", borderRadius:20, border:"1px solid var(--lp-border-2)" }}>Vous</span>
       </div>
       <div style={{ position:"absolute", top:"39%", left:"37%", zIndex:10 }}>
-        <div style={{ display:"flex", alignItems:"center", gap:4, padding:"4px 8px", borderRadius:8, background:"#F59E0B", fontSize:10, fontWeight:800, color:"#000" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:4, padding:"4px 8px", borderRadius:8, background:"#FBBF24", fontSize:10, fontWeight:800, color:"#1C1917" }}>
           <MapPin size={10} /> Porte 4
         </div>
       </div>
@@ -63,7 +63,7 @@ function RadarWidget() {
           </div>
         </div>
       ))}
-      <div style={{ position:"absolute", top:10, right:10, display:"flex", alignItems:"center", gap:5, padding:"4px 10px", borderRadius:20, background:"rgba(16,185,129,0.12)", border:"1px solid rgba(16,185,129,0.25)", color:"#10B981", fontSize:10, fontWeight:700 }}>
+      <div style={{ position:"absolute", top:10, right:10, display:"flex", alignItems:"center", gap:5, padding:"4px 10px", borderRadius:20, background:"rgba(16,185,129,0.12)", border:"1px solid rgba(16,185,129,0.25)", color:"var(--lp-live)", fontSize:10, fontWeight:700 }}>
         <span style={{ width:6, height:6, borderRadius:"50%", background:"#10B981", display:"inline-block" }} /> LIVE
       </div>
     </div>
@@ -236,6 +236,7 @@ function FloatingControls({ theme, toggle, lang, setLang }) {
       <div style={{ display:"flex", alignItems:"center", gap:4 }}>
         <Globe size={13} style={{ color:"var(--lp-text-3)" }} />
         <select
+          aria-label="Langue"
           value={lang}
           onChange={(e) => { setLang(e.target.value); localStorage.setItem("rifqa-lang", e.target.value); }}
           style={{ background:"transparent", border:"none", color:"var(--lp-text)", fontSize:12, fontWeight:700, outline:"none", cursor:"pointer" }}
@@ -319,6 +320,8 @@ export default function LandingPage({ onOpenAuth }) {
   const sp = { padding:"88px 0" };
 
   return (
+    // Respect the OS "reduce motion" setting (vestibular disorders)
+    <MotionConfig reducedMotion="user">
     <div style={{ minHeight:"100vh", width:"100%", background:"var(--lp-bg)", color:"var(--lp-text)", fontFamily:"'Inter','Plus Jakarta Sans',system-ui,sans-serif" }}>
       {/* Ambient glow (dark only) */}
       {isDark && <div style={{ position:"fixed", top:-200, left:"50%", transform:"translateX(-50%)", width:900, height:600, pointerEvents:"none", zIndex:0, background:"radial-gradient(circle, rgba(37,99,235,0.1) 0%, transparent 65%)", filter:"blur(80px)" }} />}
@@ -460,7 +463,7 @@ export default function LandingPage({ onOpenAuth }) {
                   <Navigation size={16} color="#F59E0B" />
                 </div>
                 <div>
-                  <div style={{ fontSize:10, fontWeight:800, color:"#F59E0B", letterSpacing:"0.05em", marginBottom:2 }}>{t.demoRdvTitle}</div>
+                  <div style={{ fontSize:10, fontWeight:800, color:isDark ? "#FBBF24" : "#B45309", letterSpacing:"0.05em", marginBottom:2 }}>{t.demoRdvTitle}</div>
                   <div style={{ fontSize:13, fontWeight:700, color:"var(--lp-text)" }}>{t.demoRdvName}</div>
                 </div>
               </div>
@@ -505,6 +508,12 @@ export default function LandingPage({ onOpenAuth }) {
             <img
               src="/tourist-bg.png"
               alt="Tourists exploring Medina and historical sites with RIFQA"
+              width={1600}
+              height={900}
+              loading="lazy"
+              decoding="async"
+              // The photo is optional: if it is missing, the frame collapses instead of showing a broken image
+              onError={(e) => { e.currentTarget.parentElement.style.display = "none"; }}
               style={{ width:"100%", height:"auto", display:"block", maxHeight:520, objectFit:"cover" }}
             />
           </motion.div>
@@ -641,10 +650,16 @@ export default function LandingPage({ onOpenAuth }) {
               </a>
             ))}
           </div>
+          <div style={{ display:"flex", flexWrap:"wrap", gap:16, fontSize:12 }}>
+            <a href="/privacy.html" style={{ color:"var(--lp-text-2)" }}>Confidentialité</a>
+            <a href="/terms.html" style={{ color:"var(--lp-text-2)" }}>Conditions</a>
+            <a href="/delete-account.html" style={{ color:"var(--lp-text-2)" }}>Supprimer mon compte</a>
+          </div>
           <p style={{ fontSize:12, color:"var(--lp-text-2)", margin:0 }}>© {new Date().getFullYear()} RIFQA COMPANIONS رفقاء</p>
         </div>
       </footer>
 
     </div>
+    </MotionConfig>
   );
 }

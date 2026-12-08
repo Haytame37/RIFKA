@@ -487,7 +487,7 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
           </button>
         </div>
 
-        <button onClick={centerOnMe} title="Centrer sur moi" style={{
+        <button onClick={centerOnMe} title="Centrer sur moi" aria-label="Centrer sur moi" style={{
           width: 48, height: 48, borderRadius: 14,
           background: "var(--surface)", border: "1px solid var(--border2)",
           color: "var(--text)", display: "flex", alignItems: "center",
@@ -499,7 +499,7 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
           🎯
         </button>
 
-        <button onClick={fitAll} title="Voir tout le groupe" style={{
+        <button onClick={fitAll} title="Voir tout le groupe" aria-label="Voir tout le groupe" style={{
           width: 48, height: 48, borderRadius: 14,
           background: "var(--surface)", border: "1px solid var(--border2)",
           color: "var(--text)", display: "flex", alignItems: "center",
@@ -512,7 +512,7 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
         </button>
 
         {hasActiveMeetingPoint && (
-          <button onClick={centerOnRDV} title="Voir le point de RDV" style={{
+          <button onClick={centerOnRDV} title="Voir le point de RDV" aria-label="Voir le point de RDV" style={{
             width: 48, height: 48, borderRadius: 14,
             background: "rgba(99,102,241,0.2)", border: "1px solid rgba(99,102,241,0.5)",
             color: "var(--accent2)", display: "flex", alignItems: "center",

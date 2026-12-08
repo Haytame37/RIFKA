@@ -37,11 +37,15 @@ function readUrlSession() {
 
 export default function App() {
   const [urlSession, setUrlSession] = useState(readUrlSession);
+  // /?action=delete-account (linked from public/delete-account.html) opens the deletion form
+  const [wantsDelete] = useState(() => new URLSearchParams(window.location.search).get("action") === "delete-account");
+
   // The app opens straight on sign-in: the marketing page is for the website
   const homeView = isNative ? "login" : "landing";
-  const [authView, setAuthView] = useState(homeView);
+  const [authView, setAuthView] = useState(() => (wantsDelete ? "login" : homeView));
   const [authTab, setAuthTab] = useState("signin");
   const [session, setSession] = useState(() => {
+    if (wantsDelete) return null;
     const saved = loadSaved();
     if (urlSession && saved?.sessionId !== urlSession) return null;
     return saved;
@@ -114,6 +118,7 @@ export default function App() {
             onJoin={handleJoin}
             prefillSession={urlSession}
             defaultTab={authTab}
+            openDeleteAccount={wantsDelete}
             onBack={() => setAuthView("landing")}
           />
         </Suspense>

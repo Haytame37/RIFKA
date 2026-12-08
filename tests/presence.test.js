@@ -59,8 +59,12 @@ describe("shouldWritePosition", () => {
     expect(call({ lat: 34.02, lng: -6.83 }, NOW + 2_000)).toBe(false);
   });
 
-  it("writes after moving 5 m or more", () => {
-    expect(call({ lat: 34.02006, lng: -6.83 }, NOW + 2_000)).toBe(true); // ≈ 6.7 m north
+  it("ignores GPS jitter under 10 m", () => {
+    expect(call({ lat: 34.02006, lng: -6.83 }, NOW + 2_000)).toBe(false); // ≈ 6.7 m north
+  });
+
+  it("writes after moving 10 m or more", () => {
+    expect(call({ lat: 34.0201, lng: -6.83 }, NOW + 2_000)).toBe(true); // ≈ 11 m north
   });
 
   it("writes a heartbeat even when standing still", () => {

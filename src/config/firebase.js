@@ -1,10 +1,11 @@
 import { initializeApp } from "firebase/app";
+import { Capacitor } from "@capacitor/core";
 import {
   getFirestore, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
   query, orderBy, limitToLast,
 } from "firebase/firestore";
 import {
-  getAuth, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  getAuth, initializeAuth, indexedDBLocalPersistence, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   updateProfile, onAuthStateChanged,
 } from "firebase/auth";
 
@@ -24,10 +25,14 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
-const auth = getAuth(app);
+// In the Android app, use IndexedDB persistence directly: the default getAuth() also
+// loads the popup/redirect resolver, which is useless in a WebView.
+const auth = Capacitor.isNativePlatform()
+  ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+  : getAuth(app);
 
 export {
-  db, auth,
+  firebaseConfig, db, auth,
   signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, onAuthStateChanged,
   doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
   query, orderBy, limitToLast,

@@ -1,7 +1,7 @@
 {
   "name": "rifka",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "RIFQA (رفقاء): real-time group navigation — live positions, shared meeting point, walking routes, regroup alerts and chat.",
   "homepage": "https://rifka-demo.web.app",
   "repository": {
@@ -10,7 +10,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "vite",
@@ -21,9 +21,18 @@
     "test:watch": "vitest",
     "test:rules": "firebase emulators:exec --only firestore --project demo-rifka \"vitest run --config vitest.rules.config.js\"",
     "check": "npm run lint && npm test && npm run build",
-    "deploy": "npm run check && firebase deploy --only hosting,firestore:rules"
+    "deploy": "npm run check && firebase deploy --only hosting,firestore:rules",
+    "android:sync": "npm run build && cap sync android",
+    "android:open": "cap open android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
+    "@capacitor-community/background-geolocation": "^2.0.0",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/share": "^9.0.2",
     "firebase": "^12.16.0",
     "framer-motion": "^11.18.2",
     "leaflet": "^1.9.4",
@@ -33,6 +42,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
     "@eslint/js": "^9.39.5",
     "@firebase/rules-unit-testing": "^5.0.2",
     "@types/react": "^18.3.3",

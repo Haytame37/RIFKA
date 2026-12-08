@@ -4,6 +4,7 @@
 
 [![CI][ci-shield]][ci-url]
 [![Live demo][live-shield]][live-url]
+[![Android APK][android-shield]][android-url]
 [![Languages][lang-shield]](#usage)
 
 </div>
@@ -47,6 +48,7 @@
     <li><a href="#usage">Usage</a></li>
     <li><a href="#architecture">Architecture</a></li>
     <li><a href="#security--privacy">Security & privacy</a></li>
+    <li><a href="#android-app">Android app</a></li>
     <li><a href="#tests--ci">Tests & CI</a></li>
     <li><a href="#deployment">Deployment</a></li>
     <li><a href="#roadmap">Roadmap</a></li>
@@ -84,11 +86,13 @@ In a medina, a stadium or a festival, groups split up in minutes and phone calls
 - **Radar view**: bearing and distance to each member, for orientation when the map is too busy.
 - **Group chat** with quick replies (*J'arrive*, *Attends*, *Arrivé*…).
 - **Invite by link or QR code**, join as a guest or with an account.
+- **Android app** that keeps sharing your position with the app closed or the screen locked, and rings for regroup alerts with the phone in your pocket ([details](docs/ANDROID.md)).
 - **4 languages** on the landing and sign-in pages (FR, EN, ES, AR), light and dark themes, can be added to the home screen (web app manifest).
 
 ### Built with
 
 - [React 18](https://react.dev) + [Vite 5](https://vitejs.dev)
+- [Capacitor 9](https://capacitorjs.com) for the Android app, with background geolocation, local notifications and native share
 - [Firebase](https://firebase.google.com): Firestore (real-time sync), Authentication (anonymous + email), Hosting
 - [Leaflet](https://leafletjs.com) with [OpenStreetMap](https://www.openstreetmap.org) and Esri World Imagery tiles
 - [GraphHopper](https://www.graphhopper.com) / [OSRM](https://project-osrm.org) for walking routes, [Nominatim](https://nominatim.org) and [Overpass](https://overpass-api.de) for place search and names
@@ -101,7 +105,7 @@ In a medina, a stadium or a festival, groups split up in minutes and phone calls
 
 ### Prerequisites
 
-- Node.js 20 or later (22 recommended, see `.nvmrc`)
+- Node.js 24 (see `.nvmrc`; the Capacitor CLI requires it)
 - Java 11+ only if you want to run the security-rules tests locally
 
 ### Installation
@@ -124,6 +128,8 @@ Open http://localhost:5173. Geolocation needs HTTPS or `localhost`; to test on a
 | `npm run test:rules` | Firestore security-rules tests in the emulator |
 | `npm run check` | Lint + tests + production build |
 | `npm run deploy` | `check`, then deploy hosting and Firestore rules |
+| `npm run android:sync` | Build the web app and copy it into the Android project |
+| `npm run android:apk` | Build a debug APK (needs JDK 21 + Android SDK) |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -157,6 +163,7 @@ RIFKA/
 │   │   ├── InviteModal.jsx     QR code and share link
 │   │   └── ErrorBoundary.jsx   crash screen with a way out
 │   ├── hooks/useGeoLocation.js live GPS
+│   ├── native/             Android only: background location, native HTTP to Firestore, notifications
 │   ├── lib/                pure, unit-tested logic
 │   │   ├── geo.js              haversine, bearing, geometric median
 │   │   ├── presence.js         heartbeat, stale members, event expiry, retention
@@ -166,6 +173,7 @@ RIFKA/
 │   │   └── notify.js           notifications through the service worker
 │   └── config/             Firebase init, translations
 ├── tests/                  Vitest unit tests + Firestore rules tests
+├── android/                Capacitor Android project
 ├── firestore.rules         security rules
 └── .github/workflows/      CI (lint, tests, rules, build) and optional deploy
 ```
@@ -205,11 +213,19 @@ The Firebase web config in `src/config/firebase.js` is public by design: it iden
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
+## Android app
+
+The web app wrapped with Capacitor. On top of the website it keeps sharing your position when the app is closed or the screen is locked (Android foreground service with a permanent notification), and shows regroup and ping alerts as system notifications with sound and vibration. Leaving the group stops everything.
+
+**Get the APK**: GitHub > Actions > *Android APK* > latest run > Artifacts. Signing, App Links and the device test checklist are in [docs/ANDROID.md](docs/ANDROID.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ## Tests & CI
 
 - **Unit tests** (`npm test`): geometry (distances, bearings, geometric median beats the average), presence and heartbeat rules, write throttling, group ids, invite-link parsing, HTML escaping.
 - **Security-rules tests** (`npm run test:rules`): outsiders can't read a group, nobody can write someone else's position or scrape all groups, invalid data is rejected, messages are immutable, and more.
-- **GitHub Actions** runs lint, unit tests, the rules tests in the Firestore emulator and a production build on every push and pull request.
+- **GitHub Actions** runs lint, unit tests, the rules tests in the Firestore emulator and a production build on every push and pull request, and builds the Android APK.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -232,7 +248,10 @@ Automatic (optional): `.github/workflows/deploy.yml` deploys after CI passes on 
 
 - [x] Live map, meeting point, walking routes, regroup, ping, chat, radar
 - [x] Server-side security rules, data retention, CI
-- [ ] Push notifications that wake a locked phone (Firebase Cloud Messaging + Cloud Function)
+- [x] Android app with background sharing and pocket alerts
+- [ ] Publish on Google Play
+- [ ] iOS app (needs a Mac and an Apple Developer account)
+- [ ] Push notifications for the website (Firebase Cloud Messaging + Cloud Function)
 - [ ] Translate the group screen (FR only today) to EN, ES and AR
 - [ ] Group owner: remove a member, rotate the invite link
 - [ ] Offline map tiles for the medina
@@ -264,4 +283,6 @@ No license has been chosen yet: all rights reserved by the authors until one is 
 [ci-url]: https://github.com/Haytame37/RIFKA/actions/workflows/ci.yml
 [live-shield]: https://img.shields.io/badge/live-rifka--demo.web.app-4F46E5?style=for-the-badge
 [live-url]: https://rifka-demo.web.app
+[android-shield]: https://img.shields.io/github/actions/workflow/status/Haytame37/RIFKA/android.yml?branch=main&style=for-the-badge&label=Android%20APK&logo=android
+[android-url]: https://github.com/Haytame37/RIFKA/actions/workflows/android.yml
 [lang-shield]: https://img.shields.io/badge/languages-FR%20·%20EN%20·%20ES%20·%20AR-10B981?style=for-the-badge

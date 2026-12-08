@@ -8,6 +8,8 @@ import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import { haversineMeters, geometricMedian } from "./lib/geo.js";
 import { isMemberOnline, isFreshEvent, shouldWritePosition, toMillis, expiryDate } from "./lib/presence.js";
 import { notify, requestNotificationPermission } from "./lib/notify.js";
+import { isNative } from "./lib/platform.js";
+import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
 import MapView from "./components/MapView.jsx";
 import RadarView from "./components/RadarView.jsx";
 import MemberSheet from "./components/MemberSheet.jsx";
@@ -173,7 +175,9 @@ function RegroupModal({ alertData, members, onAcceptRegroup, onDismiss }) {
 
 export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const userName = (rawUserName || "").trim().slice(0, MAX_NAME_LENGTH) || "Membre";
-  const geo = useGeoLocation();
+  // Android app: explicit consent before background location starts (see LocationConsent)
+  const [locationConsent, setLocationConsent] = useState(() => !isNative || hasLocationConsent());
+  const geo = useGeoLocation({ enabled: locationConsent });
   const myUid = useRef(null);
   const [fbStatus, setFbStatus] = useState("connecting");
   const [members, setMembers] = useState([]);
@@ -213,7 +217,8 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
 
   // ── Browser Notifications & Unload Presence Handler ─────────────────────────
   useEffect(() => {
-    requestNotificationPermission();
+    // Android asks for this right after the location consent instead
+    if (!isNative) requestNotificationPermission();
 
     const markOffline = () => {
       const uid = myUid.current;
@@ -276,7 +281,23 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
 
     writePosition(true);
     const interval = setInterval(writePosition, 2000);
-    return () => { cancelled = true; clearInterval(interval); };
+
+    // Android app: tell the background reporter who we are, so positions keep being
+    // published (via native HTTP) while the app is closed or the screen is locked.
+    let native = null;
+    if (isNative) {
+      import("./native/locationService.js").then((mod) => {
+        if (cancelled) return;
+        native = mod;
+        mod.setReportingContext({ sessionId, uid, name: userName, color });
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      native?.setReportingContext(null);
+    };
   }, [fbStatus, sessionId, userName]);
 
   // ── Listen to members ───────────────────────────────────────────────────────
@@ -336,6 +357,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
             body: `${d.triggeredByName} demande le rassemblement immédiat du groupe !`,
             requireInteraction: true,
             tag: "rifqa-regroup",
+            key: `regroup:${d.id}`,
             vibrate: [600, 200, 600, 200, 600],
           });
         } else {
@@ -375,6 +397,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
         notify("🔔 RIFQA — NOUVEAU PING", {
           body: `${d.from} cherche à vous joindre !`,
           tag: "rifqa-ping",
+          key: `ping:${d.pingId}`,
         });
       }
     });
@@ -624,8 +647,43 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     onLeave();
   };
 
+  async function handleAcceptLocation() {
+    saveLocationConsent();
+    await requestNotificationPermission(); // Android 13+: needed for the sharing notification
+    setLocationConsent(true); // starts the watcher, which asks for the location permission
+  }
+
+  async function openLocationSettings() {
+    const { openAppSettings } = await import("./native/locationService.js");
+    openAppSettings();
+  }
+
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
+      {!locationConsent && (
+        <LocationConsent onAccept={handleAcceptLocation} onDecline={handleExplicitLeave} />
+      )}
+
+      {/* Android: location refused in system settings */}
+      {isNative && geo.status === "denied" && (
+        <div role="alert" style={{
+          position: "absolute", top: 64, left: 12, right: 12, zIndex: 760,
+          background: "var(--surface)", border: "1px solid var(--danger)", borderRadius: 16,
+          padding: "12px 14px", display: "flex", alignItems: "center", gap: 10, color: "var(--text)",
+          fontSize: 13, boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        }}>
+          <span style={{ flex: 1 }}>
+            La localisation est désactivée pour RIFQA : votre groupe ne vous voit pas.
+          </span>
+          <button onClick={openLocationSettings} style={{
+            border: "none", borderRadius: 10, padding: "8px 12px", background: "var(--accent)",
+            color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
+          }}>
+            Réglages
+          </button>
+        </div>
+      )}
+
       {/* Toast / Banners */}
       {pingToast && <Toast message={pingToast} onDone={() => setPingToast(null)} />}
       

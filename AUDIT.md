@@ -73,15 +73,35 @@ Point de départ : commit `508a7eff` de `main`.
    ```
 5. **Purger les anciennes données** (créées avant le correctif, sans `expireAt`) : Firestore Console > supprimer la collection `sessions`.
 6. **GraphHopper** : régénérer la clé (l'ancienne est publique dans l'historique git), la restreindre au domaine `rifka-demo.web.app`, la mettre dans `.env.local` et dans le secret GitHub `VITE_GRAPHHOPPER_KEY`.
-7. **Google Cloud Console > Credentials** : restreindre la clé API Firebase au référent `rifka-demo.web.app/*`.
+7. **Google Cloud Console > Credentials** : restreindre la clé API Firebase **par API** (Identity Toolkit, Token Service, Cloud Firestore), **pas par référent** : l'app Android l'utilise depuis `https://localhost` et en HTTP natif sans référent. Même logique pour GraphHopper : une clé restreinte au domaine bloquerait l'app.
 8. **Tester sur deux téléphones** : rejoindre par QR, RDV, REGROUP, ping, chat, *Quitter*.
-9. Choisir une **licence** (MIT si vous voulez que d'autres réutilisent le code).
+9. **Android** : créer la clé de signature et les 4 secrets GitHub (docs/ANDROID.md), puis faire la checklist « À tester sur un vrai téléphone ».
+10. Choisir une **licence** (MIT si vous voulez que d'autres réutilisent le code).
 
-## 5. Non traité (à discuter)
+## 5. Application Android (ajoutée le même jour)
+
+Objectif : que le groupe continue de voir un membre quand son app est fermée ou son écran verrouillé, et que les alertes sonnent téléphone en poche. Impossible sur le web (le navigateur coupe le GPS en arrière-plan), d'où une app Capacitor qui réutilise tout le code React.
+
+| # | Élément | Statut |
+|---|---|---|
+| 31 | Projet Capacitor 9 (`android/`), id `ma.rifqa.app`, icônes, écran de démarrage, icône de notification | FAIT, NON VÉRIFIÉ : l'APK n'a pas pu être compilé ici (SDK Android et Maven Google bloqués). Le workflow *Android APK* le compile. |
+| 32 | Localisation en arrière-plan : service de premier plan + notification permanente, sans `ACCESS_BACKGROUND_LOCATION` | FAIT, NON VÉRIFIÉ (téléphone) |
+| 33 | En arrière-plan : écritures et lecture des alertes via l'API REST Firestore en HTTP natif (contourne le ralentissement réseau de la WebView après 5 min) | FAIT, encodage vérifié par tests ; appel réel NON VÉRIFIÉ |
+| 34 | Alertes REGROUP / ping en notifications système (son, vibration, écran verrouillé), dédoublonnées | FAIT, NON VÉRIFIÉ (téléphone) |
+| 35 | Écran d'explication avant les permissions (exigence Google Play), bandeau « Réglages » si la localisation est refusée | FAIT + VÉRIFIÉ (simulation Playwright) |
+| 36 | Liens d'invitation : toujours l'adresse publique (pas `localhost`), ouverture dans l'app (App Links), bouton Partager natif | FAIT ; App Links à finaliser avec `assetlinks.json` |
+| 37 | L'app s'ouvre sur la connexion (pas la landing marketing) | FAIT + VÉRIFIÉ (simulation) |
+| 38 | Workflow GitHub *Android APK* : APK à chaque push, signé si les secrets existent, joint aux releases `v*` | FAIT, NON VÉRIFIÉ (premier run à surveiller) |
+
+**Le site web ne change pas de comportement** : tout le code natif est chargé à la demande, uniquement dans l'app (vérifié : build web et tests Playwright identiques).
+
+## 6. Non traité (à discuter)
 
 - **Nom** : le dépôt et l'URL disent *RIFKA*, l'app dit *RIFQA*. Choisir une seule orthographe.
 - **Écran carte en français seulement**, alors que la landing a 4 langues : environ 60 chaînes à extraire vers `i18n.js`.
 - **Styles inline** partout (composants de 300 à 800 lignes) : à migrer progressivement vers des fichiers CSS par composant ; aucun impact pour l'utilisateur.
-- **Vraies notifications push** (téléphone verrouillé) : Firebase Cloud Messaging + Cloud Function, plan Blaze.
+- **Push pour le site web** : Firebase Cloud Messaging + Cloud Function, plan Blaze (l'app Android n'en a pas besoin).
+- **iOS** : même code, mais il faut un Mac et un compte Apple Developer (99 $/an).
+- **Google Play** : fiche, politique de confidentialité publique (obligatoire pour la localisation), vidéo de démonstration de l'usage en arrière-plan demandée par Google.
 - **App Check** (reCAPTCHA Enterprise) pour bloquer les scripts qui utilisent la config Firebase publique.
 - **Serveurs publics** (OSRM, Nominatim, Overpass) : usage léger uniquement. Pour un vrai lancement (ex. Coupe du monde 2030), il faut un serveur de routage à vous ou un plan payant.

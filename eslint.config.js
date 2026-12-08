@@ -4,7 +4,7 @@ import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
-  { ignores: ["dist/**", "coverage/**", "node_modules/**"] },
+  { ignores: ["dist/**", "coverage/**", "node_modules/**", "android/**", "ios/**"] },
   js.configs.recommended,
   {
     files: ["**/*.{js,jsx}"],
@@ -23,7 +23,7 @@ export default [
       "react/prop-types": "off",
       // French copy is full of apostrophes; escaping them all hurts readability for no gain
       "react/no-unescaped-entities": "off",
-      "no-unused-vars": ["error", { argsIgnorePattern: "^_", caughtErrors: "none" }],
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrors: "none" }],
     },
   },
   {

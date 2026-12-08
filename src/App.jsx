@@ -1,6 +1,7 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import LandingPage from "./components/LandingPage.jsx";
 import { isValidSessionId, normalizeSessionCode } from "./lib/session.js";
+import { isNative } from "./lib/platform.js";
 
 // The map screen (Leaflet + Firestore listeners) and the auth screen are only
 // downloaded when needed, so the landing page loads fast on mobile data.
@@ -35,14 +36,37 @@ function readUrlSession() {
 }
 
 export default function App() {
-  const [urlSession] = useState(readUrlSession);
-  const [authView, setAuthView] = useState("landing");
+  const [urlSession, setUrlSession] = useState(readUrlSession);
+  // The app opens straight on sign-in: the marketing page is for the website
+  const homeView = isNative ? "login" : "landing";
+  const [authView, setAuthView] = useState(homeView);
   const [authTab, setAuthTab] = useState("signin");
   const [session, setSession] = useState(() => {
     const saved = loadSaved();
     if (urlSession && saved?.sessionId !== urlSession) return null;
     return saved;
   });
+
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  // Android app: invite links (https://rifka-demo.web.app/?s=…) open the app directly
+  useEffect(() => {
+    if (!isNative) return undefined;
+    let handle = null;
+    import("@capacitor/app").then(({ App: CapApp }) => {
+      handle = CapApp.addListener("appUrlOpen", ({ url }) => {
+        const code = normalizeSessionCode(url);
+        if (!isValidSessionId(code)) return;
+        if (sessionRef.current) return; // already in a group: leave it first
+        setUrlSession(code);
+        setAuthView("login");
+      }).catch(() => null);
+    });
+    return () => {
+      handle?.then((h) => h?.remove());
+    };
+  }, []);
 
   // Sync saved theme globally at app start
   useEffect(() => {
@@ -71,7 +95,8 @@ export default function App() {
       // history API unavailable (e.g. sandboxed iframe): not critical
     }
     setSession(null);
-    setAuthView("landing");
+    setUrlSession("");
+    setAuthView(homeView);
     setAuthTab("signin");
   }
 
@@ -85,6 +110,7 @@ export default function App() {
       return (
         <Suspense fallback={<ScreenLoader />}>
           <JoinScreen
+            key={urlSession}
             onJoin={handleJoin}
             prefillSession={urlSession}
             defaultTab={authTab}

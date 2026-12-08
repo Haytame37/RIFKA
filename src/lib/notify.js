@@ -1,15 +1,18 @@
 // System notifications.
 //
-// `new Notification()` throws "Illegal constructor" on Chrome for Android, where most
-// users of a walking app are. Showing the notification through the service worker
-// registration works on both mobile and desktop. This only reaches users whose tab is
-// still alive (open or recently backgrounded); waking a locked phone needs real push
-// (Firebase Cloud Messaging + a Cloud Function), which is on the roadmap.
+// Browser: `new Notification()` throws "Illegal constructor" on Chrome for Android,
+// so notifications go through the service worker registration. They only reach users
+// whose tab is still alive.
+//
+// Android app: native local notifications. Combined with the background location
+// service (src/native/locationService.js), alerts also reach a phone in a pocket.
+
+import { isNative } from "./platform.js";
 
 let registrationPromise = null;
 
 export function registerServiceWorker() {
-  if (!("serviceWorker" in navigator) || !import.meta.env.PROD) return null;
+  if (isNative || !("serviceWorker" in navigator) || !import.meta.env.PROD) return null;
   registrationPromise ??= navigator.serviceWorker.register("/sw.js").catch((err) => {
     console.warn("Service worker registration failed:", err);
     return null;
@@ -17,14 +20,31 @@ export function registerServiceWorker() {
   return registrationPromise;
 }
 
-export function requestNotificationPermission() {
+export async function requestNotificationPermission() {
+  if (isNative) {
+    const { requestNotificationPermission: requestNative } = await import("../native/locationService.js");
+    return requestNative();
+  }
   if (!("Notification" in window) || Notification.permission !== "default") return;
   Notification.requestPermission().catch(() => {});
 }
 
+/**
+ * @param {string} title
+ * @param {{ body?: string, key?: string, tag?: string } & NotificationOptions} options
+ *   `key` identifies the event so the same alert is never shown twice.
+ */
 export async function notify(title, options = {}) {
+  if (isNative) {
+    const native = await import("../native/locationService.js");
+    // In the foreground the in-app modal/toast is enough
+    if (native.isAppActive()) return;
+    return native.notifyOnce(options.key ?? `${options.tag}:${Date.now()}`, title, options.body ?? "");
+  }
+
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const opts = { icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", ...options };
+  const { key: _key, ...rest } = options;
+  const opts = { icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", ...rest };
   try {
     const reg = await (registrationPromise ?? navigator.serviceWorker?.getRegistration?.());
     if (reg?.showNotification) {

@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   db, auth, signInAnonymously, onAuthStateChanged,
-  doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp,
-  query, orderBy, limit
+  doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
+  query, orderBy, limitToLast
 } from "./config/firebase.js";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
+import { haversineMeters, geometricMedian } from "./lib/geo.js";
+import { isMemberOnline, isFreshEvent, shouldWritePosition, toMillis, expiryDate } from "./lib/presence.js";
+import { notify, requestNotificationPermission } from "./lib/notify.js";
 import MapView from "./components/MapView.jsx";
 import RadarView from "./components/RadarView.jsx";
 import MemberSheet from "./components/MemberSheet.jsx";
@@ -18,24 +21,8 @@ const MEMBER_COLORS = [
   "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"
 ];
 
-const LANDMARKS = [
-  { id: "oudayas",  name: "Kasbah des Oudayas",  note: "Forteresse historique au bord du Bouregreg", x: 37, y: 31 },
-  { id: "hassan",   name: "Tour Hassan",          note: "Minaret emblématique du 12ème siècle", x: 69, y: 51 },
-  { id: "chellah",  name: "Chellah",              note: "Nécropole mérinide — facile à trouver", x: 80, y: 89 },
-  { id: "consuls",  name: "Rue des Consuls",      note: "Rue principale de la médina — point de rencontre idéal", x: 49, y: 50 },
-];
-
-function getDistanceMeters(lat1, lon1, lat2, lon2) {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
-  const R = 6371000;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-            Math.sin(dLon/2) * Math.sin(dLon/2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-  return R * c;
-}
+const MAX_NAME_LENGTH = 40;
+const STRAY_DISTANCE_M = 200;
 
 function playPingSound() {
   try {
@@ -53,7 +40,9 @@ function playPingSound() {
       osc.start(ctx.currentTime + delay);
       osc.stop(ctx.currentTime + delay + 0.35);
     });
-  } catch (_) {}
+  } catch {
+    // Web Audio unavailable or blocked until a user gesture: vibration still runs
+  }
 
   // Heavy vibration pattern for pocket awareness
   if (navigator.vibrate) {
@@ -76,7 +65,9 @@ function playRegroupSiren() {
       osc.start(ctx.currentTime + delay);
       osc.stop(ctx.currentTime + delay + 0.28);
     });
-  } catch (_) {}
+  } catch {
+    // Web Audio unavailable or blocked until a user gesture: vibration still runs
+  }
 
   if (navigator.vibrate) {
     navigator.vibrate([600, 200, 600, 200, 600, 200, 1000]);
@@ -84,10 +75,13 @@ function playRegroupSiren() {
 }
 
 function Toast({ message, onDone }) {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  // Restart the 5 s timer whenever a new message replaces the current one
   useEffect(() => {
-    const t = setTimeout(onDone, 5000);
+    const t = setTimeout(() => onDoneRef.current(), 5000);
     return () => clearTimeout(t);
-  }, []);
+  }, [message]);
   return (
     <div style={{
       position: "fixed", top: 20, left: "50%", zIndex: 9999,
@@ -177,7 +171,8 @@ function RegroupModal({ alertData, members, onAcceptRegroup, onDismiss }) {
   );
 }
 
-export default function App({ sessionId, userName, onLeave }) {
+export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
+  const userName = (rawUserName || "").trim().slice(0, MAX_NAME_LENGTH) || "Membre";
   const geo = useGeoLocation();
   const myUid = useRef(null);
   const [fbStatus, setFbStatus] = useState("connecting");
@@ -189,21 +184,36 @@ export default function App({ sessionId, userName, onLeave }) {
   const [isPickingRDV, setIsPickingRDV] = useState(false);
   const [tempRDVPoint, setTempRDVPoint] = useState(null);
   const [viewMode, setViewMode] = useState("map");
+  // True once our member document exists: the security rules only let members of a
+  // session read it, so listeners must wait for this.
+  const [joined, setJoined] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   // ── Auth ────────────────────────────────────────────────────────────────────
+  // Reuse whoever is signed in (email account or guest); only create an anonymous
+  // user when nobody is. Calling signInAnonymously unconditionally replaced
+  // email-account sessions with a new anonymous user.
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
-      if (u) { myUid.current = u.uid; setFbStatus("online"); }
+      if (u) {
+        myUid.current = u.uid;
+        setFbStatus("online");
+      } else {
+        signInAnonymously(auth).catch(() => setFbStatus("error"));
+      }
     });
-    signInAnonymously(auth).catch(() => setFbStatus("error"));
     return unsub;
+  }, []);
+
+  // Re-evaluate member freshness periodically even when no snapshot arrives
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(t);
   }, []);
 
   // ── Browser Notifications & Unload Presence Handler ─────────────────────────
   useEffect(() => {
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
+    requestNotificationPermission();
 
     const markOffline = () => {
       const uid = myUid.current;
@@ -229,36 +239,49 @@ export default function App({ sessionId, userName, onLeave }) {
   const geoRef = useRef(geo);
   useEffect(() => { geoRef.current = geo; }, [geo]);
 
-  // ── Write my position to Firestore every 4s ──────────────────────────────────
+  // ── Publish my position ─────────────────────────────────────────────────────
+  // Checked every 2 s, written only on real movement (≥ 5 m) or as a 15 s heartbeat.
+  const lastWriteRef = useRef(null);
   useEffect(() => {
     if (fbStatus !== "online") return;
     const uid = myUid.current;
     if (!uid) return;
 
-    const colorIdx = uid.charCodeAt(0) % MEMBER_COLORS.length;
-    const color = MEMBER_COLORS[colorIdx];
+    const color = MEMBER_COLORS[uid.charCodeAt(0) % MEMBER_COLORS.length];
+    let cancelled = false;
 
-    const writePosition = () => {
+    const writePosition = (force = false) => {
       const g = geoRef.current;
+      const next = { lat: g.lat ?? null, lng: g.lng ?? null };
+      const t = Date.now();
+      if (!force && !shouldWritePosition({ last: lastWriteRef.current, next, now: t, distanceFn: haversineMeters })) return;
+      lastWriteRef.current = { ...next, at: t };
+
       setDoc(doc(db, "sessions", sessionId, "members", uid), {
         uid, name: userName, color,
-        lat: g.lat ?? null,
-        lng: g.lng ?? null,
+        lat: next.lat,
+        lng: next.lng,
         accuracy: g.accuracy ?? null,
         gpsLive: g.status === "live",
         online: true,
         updatedAt: serverTimestamp(),
-      }, { merge: true }).catch(console.error);
+        expireAt: expiryDate(t),
+      }, { merge: true })
+        .then(() => { if (!cancelled) setJoined(true); })
+        .catch((err) => {
+          console.error("Position write failed:", err);
+          lastWriteRef.current = null; // retry on the next tick
+        });
     };
 
-    writePosition();
-    const interval = setInterval(writePosition, 4000);
-    return () => clearInterval(interval);
+    writePosition(true);
+    const interval = setInterval(writePosition, 2000);
+    return () => { cancelled = true; clearInterval(interval); };
   }, [fbStatus, sessionId, userName]);
 
   // ── Listen to members ───────────────────────────────────────────────────────
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !joined) return;
     const unsub = onSnapshot(
       collection(db, "sessions", sessionId, "members"),
       (snap) => {
@@ -274,12 +297,13 @@ export default function App({ sessionId, userName, onLeave }) {
       }
     );
     return unsub;
-  }, [sessionId]);
+  }, [sessionId, joined]);
 
-  // Active online members — simply filter on the Firestore online field
+  // Online = no explicit leave AND a heartbeat within the last 45 s. Closing the
+  // tab or losing the network no longer leaves a "ghost" member forever.
   const activeMembers = useMemo(() => {
-    return members.filter(m => m.online !== false);
-  }, [members]);
+    return members.filter(m => m.isYou || isMemberOnline(m, now));
+  }, [members, now]);
 
   const myColor = useMemo(() => {
     const me = activeMembers.find(m => m.isYou);
@@ -287,6 +311,8 @@ export default function App({ sessionId, userName, onLeave }) {
     const uid = myUid.current;
     if (!uid) return MEMBER_COLORS[0];
     return MEMBER_COLORS[uid.charCodeAt(0) % MEMBER_COLORS.length];
+    // fbStatus: myUid is a ref, so re-run once auth resolves
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMembers, fbStatus]);
 
   const lastHandledRegroupId = useRef(null);
@@ -294,34 +320,35 @@ export default function App({ sessionId, userName, onLeave }) {
 
   // ── Regroup listener ────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !joined) return;
     const ref = doc(db, "sessions", sessionId, "meta", "regroup");
     const unsub = onSnapshot(ref, (snap) => {
       if (!snap.exists()) return;
       const d = snap.data();
       if (d.active && d.id && d.id !== lastHandledRegroupId.current) {
         lastHandledRegroupId.current = d.id;
+        // An old alert left in Firestore must not ring for someone who joins later
+        const sentAt = toMillis(d.triggeredAt) ?? d.id;
+        if (!isFreshEvent(sentAt)) return;
         if (d.triggeredBy !== myUid.current) {
           setRegroupAlert(d);
-          if ("Notification" in window && Notification.permission === "granted") {
-            try {
-              new Notification("🚨 RIFQA — REGROUPEMENT URGENT", {
-                body: `${d.triggeredByName} demande le rassemblement immédiat du groupe !`,
-                requireInteraction: true,
-              });
-            } catch (_) {}
-          }
+          notify("🚨 RIFQA — REGROUPEMENT URGENT", {
+            body: `${d.triggeredByName} demande le rassemblement immédiat du groupe !`,
+            requireInteraction: true,
+            tag: "rifqa-regroup",
+            vibrate: [600, 200, 600, 200, 600],
+          });
         } else {
           setPingToast("🚨 Demande de regroupement envoyée au groupe !");
         }
       }
     });
     return unsub;
-  }, [sessionId]);
+  }, [sessionId, joined]);
 
   // ── Single Group Meeting Point Listener ────────────────────────────────────
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !joined) return;
     const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
     const unsub = onSnapshot(ref, (snap) => {
       if (snap.exists() && snap.data()?.active) {
@@ -331,50 +358,51 @@ export default function App({ sessionId, userName, onLeave }) {
       }
     });
     return unsub;
-  }, [sessionId]);
+  }, [sessionId, joined]);
 
   // ── Ping listener ───────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !joined) return;
     const ref = doc(db, "sessions", sessionId, "meta", "ping");
     const unsub = onSnapshot(ref, (snap) => {
       if (!snap.exists()) return;
       const d = snap.data();
       if (d.to === myUid.current && d.pingId && d.pingId !== lastSeenPingId.current) {
         lastSeenPingId.current = d.pingId;
+        if (!isFreshEvent(d.ts)) return;
         playPingSound();
         setPingToast(`🔔 ${d.from} vous cherche !`);
-        if ("Notification" in window && Notification.permission === "granted") {
-          try {
-            new Notification("🔔 RIFQA — NOUVEAU PING", {
-              body: `${d.from} cherche à vous joindre !`,
-            });
-          } catch (_) {}
-        }
+        notify("🔔 RIFQA — NOUVEAU PING", {
+          body: `${d.from} cherche à vous joindre !`,
+          tag: "rifqa-ping",
+        });
       }
     });
     return unsub;
-  }, [sessionId]);
+  }, [sessionId, joined]);
 
   const [messages, setMessages] = useState([]);
 
   // ── Group Chat Listener ───────────────────────────────────────────────────
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !joined) return;
+    // limitToLast: the 100 MOST RECENT messages. limit(100) on an ascending query
+    // returned the first 100 ever sent, so new messages stopped appearing.
     const q = query(
       collection(db, "sessions", sessionId, "messages"),
       orderBy("ts", "asc"),
-      limit(100)
+      limitToLast(100)
     );
     const unsub = onSnapshot(q, (snap) => {
       const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       setMessages(msgs);
-    });
+    }, (err) => console.error("Chat listener error:", err));
     return unsub;
-  }, [sessionId]);
+  }, [sessionId, joined]);
 
-  const handleSendMessage = useCallback(async (text, type = "user") => {
-    if (!sessionId) return;
+  const handleSendMessage = useCallback(async (rawText, type = "user") => {
+    const text = (rawText || "").trim().slice(0, 500);
+    if (!sessionId || !text || !myUid.current) return;
     try {
       await addDoc(collection(db, "sessions", sessionId, "messages"), {
         text,
@@ -383,6 +411,7 @@ export default function App({ sessionId, userName, onLeave }) {
         color: myColor,
         type,
         ts: serverTimestamp(),
+        expireAt: expiryDate(),
       });
     } catch (e) {
       console.error("Error sending message:", e);
@@ -421,7 +450,7 @@ export default function App({ sessionId, userName, onLeave }) {
         active: true,
         lat: place.lat,
         lng: place.lng,
-        name: place.name ?? place.displayName ?? "Point de RDV",
+        name: String(place.name ?? place.displayName ?? "Point de RDV").slice(0, 200),
         setBy: userName,
         setByUid: uid,
         updatedAt: serverTimestamp(),
@@ -454,9 +483,10 @@ export default function App({ sessionId, userName, onLeave }) {
       return;
     }
 
-    // Compute geographic center (barycenter) minimizing total distance
-    const avgLat = validMembers.reduce((sum, m) => sum + m.lat, 0) / validMembers.length;
-    const avgLng = validMembers.reduce((sum, m) => sum + m.lng, 0) / validMembers.length;
+    // Geometric median (Weiszfeld): minimises the total straight-line distance
+    // everyone has to walk. A plain average would minimise squared distances,
+    // which gets dragged towards whoever is furthest away.
+    const { lat: avgLat, lng: avgLng } = geometricMedian(validMembers);
 
     let placeName = `📍 Point Optimal Équidistant (${validMembers.length} membre${validMembers.length > 1 ? "s" : ""})`;
     try {
@@ -468,13 +498,16 @@ export default function App({ sessionId, userName, onLeave }) {
           placeName = `⚡ RDV Central Optimal (${shortName})`;
         }
       }
-    } catch (_) {}
+    } catch {
+      // Reverse geocoding is cosmetic: keep the generic name
+    }
 
     await handleSetMeetingPoint({
       lat: avgLat,
       lng: avgLng,
       name: placeName
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSetMeetingPoint only reads refs/props
   }, [activeMembers]);
 
   const handleMapClickForRDV = useCallback(async ({ lat, lng }) => {
@@ -559,28 +592,21 @@ export default function App({ sessionId, userName, onLeave }) {
       if (bestName) {
         setTempRDVPoint({ lat, lng, name: bestName });
       }
-    } catch (_) {
+    } catch {
       // Keep the coordinate fallback already set above
     }
   }, []);
 
-  function clearMeetingPoint() {
-    const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-    setDoc(ref, { cleared: true, lat: null, lng: null }).catch(console.error);
-    setMeetingPoint(null);
-  }
-
   const you = activeMembers.find(m => m.isYou);
-  const strayMembers = activeMembers.filter(m => {
-    if (m.isYou || !m.lat || !m.lng || !you || !you.lat) return false;
-    const dist = getDistanceMeters(you.lat, you.lng, m.lat, m.lng);
-    return dist > 200; // Stray if > 200m away
-  });
-  const strayMemberIds = new Set(strayMembers.map(m => m.id));
+  const strayMembers = useMemo(() => activeMembers.filter(m => {
+    if (m.isYou || m.lat == null || m.lng == null || you?.lat == null) return false;
+    return haversineMeters(you.lat, you.lng, m.lat, m.lng) > STRAY_DISTANCE_M;
+  }), [activeMembers, you]);
+  const strayMemberIds = useMemo(() => new Set(strayMembers.map(m => m.id)), [strayMembers]);
 
   async function handleAcceptRegroup(alertSender) {
     setRegroupAlert(null);
-    if (alertSender && alertSender.lat && alertSender.lng) {
+    if (alertSender?.lat != null && alertSender?.lng != null) {
       await handleSetMeetingPoint({
         lat: alertSender.lat,
         lng: alertSender.lng,
@@ -589,13 +615,11 @@ export default function App({ sessionId, userName, onLeave }) {
     }
   }
 
+  // Leaving deletes my position: the privacy promise is "removed when you leave".
+  // (Closing the tab only marks me offline, so a reload can resume the session.)
   const handleExplicitLeave = () => {
     if (myUid.current && sessionId) {
-      setDoc(
-        doc(db, "sessions", sessionId, "members", myUid.current),
-        { online: false, updatedAt: serverTimestamp() },
-        { merge: true }
-      ).catch(() => {});
+      deleteDoc(doc(db, "sessions", sessionId, "members", myUid.current)).catch(() => {});
     }
     onLeave();
   };
@@ -636,7 +660,7 @@ export default function App({ sessionId, userName, onLeave }) {
           </svg>
           <div style={{ fontSize: 12, fontWeight: 700 }}>
             {strayMembers.length === 1 ? (
-              <span><strong>{strayMembers[0].name}</strong> s'est éloigné(e) du groupe ({Math.round(getDistanceMeters(you.lat, you.lng, strayMembers[0].lat, strayMembers[0].lng))}m)</span>
+              <span><strong>{strayMembers[0].name}</strong> s'est éloigné(e) du groupe ({Math.round(haversineMeters(you.lat, you.lng, strayMembers[0].lat, strayMembers[0].lng))}m)</span>
             ) : (
               <span>{strayMembers.length} membres sont éloignés du groupe (&gt;200m)</span>
             )}
@@ -654,7 +678,6 @@ export default function App({ sessionId, userName, onLeave }) {
         <MapView
           members={activeMembers}
           meetingPoint={meetingPoint}
-          myUid={myUid.current}
           isPickingRDV={isPickingRDV}
           tempRDVPoint={tempRDVPoint}
           strayMemberIds={strayMemberIds}
@@ -693,10 +716,12 @@ export default function App({ sessionId, userName, onLeave }) {
             }}>
               <div style={{
                 width: 6, height: 6, borderRadius: "50%",
-                background: fbStatus === "online" ? "var(--success)" : "var(--accent2)",
+                background: fbStatus === "online" ? "var(--success)" : fbStatus === "error" ? "var(--danger)" : "var(--accent2)",
                 boxShadow: fbStatus === "online" ? "0 0 6px var(--success)" : "none"
               }} />
-              {fbStatus === "online" ? `${activeMembers.length} en direct` : "Connexion…"}
+              {fbStatus === "online"
+                ? `${activeMembers.length} en direct`
+                : fbStatus === "error" ? "Hors ligne" : "Connexion…"}
             </div>
           </div>
 

@@ -1,5 +1,3 @@
-import { motion } from "framer-motion";
-
 /**
  * RifqaLogo — Clean text-only brand logo
  */
@@ -7,7 +5,12 @@ export default function RifqaLogo({ size = 32, layout = "horizontal", className 
   const isHorizontal = layout === "horizontal";
 
   return (
-    <div className={`inline-flex items-center select-none ${className}`} style={{ gap: isHorizontal ? 10 : 4 }}>
+    <div
+      className={className || undefined}
+      style={{ display: "inline-flex", alignItems: "center", userSelect: "none", gap: isHorizontal ? 10 : 4 }}
+      role="img"
+      aria-label="RIFQA رفقاء"
+    >
       <div style={{ display: "flex", flexDirection: isHorizontal ? "row" : "column", alignItems: isHorizontal ? "baseline" : "center", gap: isHorizontal ? 8 : 2 }}>
         <span
           style={{

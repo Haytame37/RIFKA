@@ -2,14 +2,10 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MapPin, Radio, Shield, Zap, MessageSquare, ChevronDown,
-  ArrowRight, Smartphone, Lock, CheckCircle2, X, Eye, EyeOff,
-  Mail, KeyRound, User, Users, Navigation, Share2, Compass, Sun, Moon, Check, Globe
+  ArrowRight, Smartphone, Lock, CheckCircle2,
+  Users, Navigation, Share2, Compass, Sun, Moon, Check, Globe
 } from "lucide-react";
 import RifqaLogo from "./RifqaLogo.jsx";
-import {
-  auth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  updateProfile, signInAnonymously,
-} from "../config/firebase.js";
 import { LANGUAGES, TRANSLATIONS } from "../config/i18n.js";
 
 /* ─── Animations ─────────────────────────────────────────────────────────── */
@@ -17,8 +13,6 @@ const fadeUp = {
   hidden: { opacity: 0, y: 18 },
   show: (i = 0) => ({ opacity: 1, y: 0, transition: { duration: 0.45, delay: i * 0.05, ease: [0.22, 1, 0.36, 1] } }),
 };
-const fadeIn  = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { duration: 0.25 } } };
-const scaleIn = { hidden: { opacity: 0, scale: 0.96 }, show: { opacity: 1, scale: 1, transition: { duration: 0.25, ease: [0.22, 1, 0.36, 1] } } };
 
 /* ─── Theme Hook ─────────────────────────────────────────────────────────── */
 function useTheme() {
@@ -77,174 +71,6 @@ function RadarWidget() {
 }
 
 /* ─── Auth Modal ─────────────────────────────────────────────────────────── */
-function AuthModal({ defaultTab = "signin", onClose, onJoin, prefillSession = "" }) {
-  const [tab, setTab] = useState(defaultTab);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState(prefillSession === "demo-session" ? "" : prefillSession);
-  const [guestAction, setGuestAction] = useState(prefillSession && prefillSession !== "demo-session" ? "join" : "create");
-  const [showPwd, setShowPwd] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  async function submit() {
-    setError("");
-    if (tab === "guest") {
-      if (!name.trim()) return setError("Entrez votre prénom ou pseudo");
-      if (guestAction === "join" && !code.trim()) return setError("Entrez le code du groupe");
-      const sessionId = guestAction === "create"
-        ? `${name.trim().toLowerCase().replace(/\s+/g,"-")}-${Math.random().toString(36).slice(2,7)}`
-        : code.trim().toLowerCase().replace(/\s+/g,"-");
-      setLoading(true);
-      try { await signInAnonymously(auth).catch(() => {}); } catch(_) {}
-      setLoading(false);
-      onJoin({ sessionId, userName: name.trim() });
-      return;
-    }
-    if (tab === "signup") {
-      if (!name.trim()) return setError("Entrez votre prénom");
-      if (!email.includes("@")) return setError("Email invalide");
-      if (password.length < 6) return setError("Mot de passe : 6 caractères minimum");
-      setLoading(true);
-      try {
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        if (cred.user) await updateProfile(cred.user, { displayName: name.trim() });
-        const sessionId = code.trim() ? code.trim().toLowerCase() : `group-${Math.random().toString(36).slice(2,8)}`;
-        onJoin({ sessionId, userName: name.trim(), uid: cred.user?.uid });
-      } catch(err) {
-        if (err.code === "auth/email-already-in-use") setError("Email déjà utilisé — connectez-vous.");
-        else onJoin({ sessionId: `group-${Math.random().toString(36).slice(2,8)}`, userName: name.trim() });
-      } finally { setLoading(false); }
-      return;
-    }
-    if (!email.includes("@")) return setError("Email invalide");
-    if (!password) return setError("Entrez votre mot de passe");
-    setLoading(true);
-    try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const displayName = cred.user?.displayName || email.split("@")[0];
-      const sessionId = code.trim() ? code.trim().toLowerCase() : `group-${Math.random().toString(36).slice(2,8)}`;
-      onJoin({ sessionId, userName: displayName, uid: cred.user?.uid });
-    } catch(err) {
-      if (err.code === "auth/invalid-credential" || err.code === "auth/wrong-password") setError("Email ou mot de passe incorrect.");
-      else onJoin({ sessionId: "demo-session", userName: email.split("@")[0] });
-    } finally { setLoading(false); }
-  }
-
-  const inp = { width:"100%", padding:"13px 16px 13px 44px", background:"var(--lp-bg-input)", border:"1px solid var(--lp-border-2)", borderRadius:12, color:"var(--lp-text)", fontSize:14, outline:"none", transition:"border-color 0.2s", boxSizing:"border-box", fontFamily:"inherit" };
-  const ACCENT = "var(--lp-accent)";
-
-  return (
-    <motion.div variants={fadeIn} initial="hidden" animate="show" exit="hidden"
-      style={{ position:"fixed", inset:0, zIndex:50, display:"flex", alignItems:"center", justifyContent:"center", padding:16, background:"rgba(0,0,0,0.6)", backdropFilter:"blur(12px)" }}
-      onClick={e => e.target === e.currentTarget && onClose()}>
-      <motion.div variants={scaleIn} initial="hidden" animate="show" exit="hidden"
-        style={{ width:"100%", maxWidth:420, borderRadius:24, border:"1px solid var(--lp-border-2)", overflow:"hidden", background:"var(--lp-bg-card-s)", boxShadow:"0 20px 60px rgba(0,0,0,0.3)" }}>
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"22px 22px 0" }}>
-          <RifqaLogo size={32} layout="horizontal" />
-          <button onClick={onClose} style={{ width:30, height:30, borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center", color:"var(--lp-text-2)", background:"var(--lp-bg-section)", border:"1px solid var(--lp-border)", cursor:"pointer" }}>
-            <X size={15} />
-          </button>
-        </div>
-
-        <div style={{ padding:22 }}>
-          {prefillSession && prefillSession !== "demo-session" && (
-            <div style={{ display:"flex", alignItems:"center", gap:10, padding:"10px 14px", borderRadius:12, background:"rgba(16,185,129,0.08)", border:"1px solid rgba(16,185,129,0.2)", marginBottom:16 }}>
-              <CheckCircle2 size={14} color="#10B981" />
-              <p style={{ fontSize:13, color:"#10B981", fontWeight:600, margin:0 }}>Groupe : <strong style={{ color:"var(--lp-text)" }}>{prefillSession.toUpperCase()}</strong></p>
-            </div>
-          )}
-
-          {/* ── 2 Main tabs: Connexion | S'inscrire ── */}
-          <div style={{ display:"flex", background:"var(--lp-bg-section)", borderRadius:14, padding:4, marginBottom:18, border:"1px solid var(--lp-border)" }}>
-            {[{ id:"signin", label:"🔑 Connexion" }, { id:"signup", label:"✨ S'inscrire" }].map(t => (
-              <button key={t.id} onClick={() => { setTab(t.id); setError(""); }}
-                style={{ flex:1, padding:"11px 4px", borderRadius:10, fontSize:13, fontWeight:700, transition:"all 0.2s", background: tab === t.id ? ACCENT : "transparent", color: tab === t.id ? "#fff" : "var(--lp-text-2)", border:"none", cursor:"pointer", fontFamily:"inherit", boxShadow: tab === t.id ? "0 4px 14px rgba(37,99,235,0.3)" : "none" }}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <motion.div key={tab} variants={fadeUp} initial="hidden" animate="show" style={{ display:"flex", flexDirection:"column", gap:13 }}>
-            {tab === "signup" && (
-              <div style={{ position:"relative" }}>
-                <User size={15} style={{ position:"absolute", left:14, top:"50%", transform:"translateY(-50%)", color:"var(--lp-text-3)", pointerEvents:"none" }} />
-                <input type="text" placeholder="Prénom ou Pseudo" value={name} onChange={e => { setName(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && submit()} style={inp} autoFocus />
-              </div>
-            )}
-            <div style={{ position:"relative" }}>
-              <Mail size={15} style={{ position:"absolute", left:14, top:"50%", transform:"translateY(-50%)", color:"var(--lp-text-3)", pointerEvents:"none" }} />
-              <input type="email" placeholder="Adresse Email" value={email} onChange={e => { setEmail(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && submit()} style={inp} autoFocus={tab === "signin"} />
-            </div>
-            <div style={{ position:"relative" }}>
-              <KeyRound size={15} style={{ position:"absolute", left:14, top:"50%", transform:"translateY(-50%)", color:"var(--lp-text-3)", pointerEvents:"none" }} />
-              <input type={showPwd ? "text" : "password"} placeholder="Mot de passe" value={password} onChange={e => { setPassword(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && submit()} style={{ ...inp, paddingLeft:44, paddingRight:44 }} />
-              <button type="button" onClick={() => setShowPwd(v => !v)} style={{ position:"absolute", right:14, top:"50%", transform:"translateY(-50%)", color:"var(--lp-text-3)", background:"none", border:"none", cursor:"pointer" }}>
-                {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-
-            {tab === "guest" && (
-              <>
-                <div style={{ position:"relative" }}>
-                  <User size={15} style={{ position:"absolute", left:14, top:"50%", transform:"translateY(-50%)", color:"var(--lp-text-3)", pointerEvents:"none" }} />
-                  <input type="text" placeholder="Votre Prénom ou Pseudo" value={name} onChange={e => { setName(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && submit()} style={inp} autoFocus />
-                </div>
-                {(!prefillSession || prefillSession === "demo-session") && (
-                  <div style={{ display:"flex", gap:8 }}>
-                    {[{id:"create",label:"🚀 Créer"},{id:"join",label:"🔗 Rejoindre"}].map(a => (
-                      <button key={a.id} type="button" onClick={() => setGuestAction(a.id)}
-                        style={{ flex:1, padding:"9px 4px", borderRadius:10, fontSize:12, fontWeight:700, background: guestAction===a.id ? "rgba(37,99,235,0.12)" : "transparent", color: guestAction===a.id ? "var(--lp-accent-l)" : "var(--lp-text-3)", border: guestAction===a.id ? "1px solid rgba(37,99,235,0.35)" : "1px solid var(--lp-border)", cursor:"pointer", fontFamily:"inherit" }}>
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {guestAction === "join" && (!prefillSession || prefillSession === "demo-session") && (
-                  <input type="text" placeholder="Code d'invitation (ex: haytame-a8x3z)" value={code} onChange={e => { setCode(e.target.value); setError(""); }} onKeyDown={e => e.key === "Enter" && submit()} style={{ ...inp, paddingLeft:16, fontFamily:"monospace", letterSpacing:"0.04em" }} />
-                )}
-              </>
-            )}
-
-            <AnimatePresence>
-              {error && (
-                <motion.p variants={fadeUp} initial="hidden" animate="show" exit="hidden"
-                  style={{ fontSize:13, color:"#EF4444", background:"rgba(239,68,68,0.08)", border:"1px solid rgba(239,68,68,0.2)", borderRadius:10, padding:"9px 13px", margin:0 }}>
-                  {error}
-                </motion.p>
-              )}
-            </AnimatePresence>
-
-            <motion.button whileHover={{ scale:1.015 }} whileTap={{ scale:0.985 }}
-              onClick={submit} disabled={loading}
-              style={{ width:"100%", padding:"14px", borderRadius:14, background:ACCENT, color:"#fff", fontSize:14, fontWeight:700, border:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", gap:8, marginTop:2, boxShadow:"0 6px 20px rgba(37,99,235,0.35)", opacity:loading?0.65:1, fontFamily:"inherit" }}>
-              {loading
-                ? <span style={{ width:16, height:16, border:"2px solid rgba(255,255,255,0.3)", borderTopColor:"#fff", borderRadius:"50%", display:"inline-block", animation:"spin 0.7s linear infinite" }} />
-                : <>{tab==="signin" ? "Se connecter" : tab==="signup" ? "Créer mon compte" : "Accéder à la carte"} <ArrowRight size={15} /></>
-              }
-            </motion.button>
-
-            {tab !== "guest" && (
-              <p style={{ textAlign:"center", fontSize:12, color:"var(--lp-text-3)", margin:0 }}>
-                Pas de compte?{" "}
-                <button onClick={() => { setTab("guest"); setError(""); }}
-                  style={{ background:"none", border:"none", color:"var(--lp-accent-l)", fontWeight:600, cursor:"pointer", fontSize:12, fontFamily:"inherit" }}>
-                  Continuer en mode invité →
-                </button>
-              </p>
-            )}
-            <p style={{ textAlign:"center", fontSize:11, color:"var(--lp-text-3)", margin:0 }}>
-               🔒 Connexion sécurisée · GPS uniquement quand l'application est ouverte
-            </p>
-          </motion.div>
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-/* ─── FAQ Item ────────────────────────────────────────────────────────────── */
 function FAQItem({ q, a, open, onToggle }) {
   return (
     <div style={{ border:"1px solid var(--lp-border)", borderRadius:16, overflow:"hidden", background:"var(--lp-bg-card)" }}>
@@ -390,7 +216,8 @@ function PlansSection({ onOpenAuth, theme, t }) {
 function FloatingControls({ theme, toggle, lang, setLang }) {
   const isDark = theme === "dark";
   return (
-    <div style={{
+    // Phones only: on wider screens the same controls are in the header
+    <div className="float-controls" style={{
       position: "fixed",
       bottom: 24,
       right: 20,
@@ -436,15 +263,18 @@ function FloatingControls({ theme, toggle, lang, setLang }) {
 }
 
 /* ─── Main LandingPage ───────────────────────────────────────────────────── */
-export default function LandingPage({ onOpenAuth, prefillSession = "" }) {
+export default function LandingPage({ onOpenAuth }) {
   const { theme, toggle } = useTheme();
   const [lang, setLang] = useState(() => localStorage.getItem("rifqa-lang") || "fr");
   const [faqOpen, setFaqOpen] = useState(null);
   const [scrolled, setScrolled] = useState(false);
-  const [showModal, setShowModal] = useState(false);
-  const [modalTab, setModalTab] = useState("signin");
 
   const t = TRANSLATIONS[lang] || TRANSLATIONS.fr;
+
+  // Screen readers and spell-checkers need the page language
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => {
     const fn = () => setScrolled(window.scrollY > 24);
@@ -453,9 +283,7 @@ export default function LandingPage({ onOpenAuth, prefillSession = "" }) {
   }, []);
 
   function openAuth(tab = "signin") {
-    if (onOpenAuth) { onOpenAuth(tab); return; }
-    setModalTab(tab);
-    setShowModal(true);
+    onOpenAuth?.(tab);
   }
 
   const isDark = theme === "dark";
@@ -522,10 +350,10 @@ export default function LandingPage({ onOpenAuth, prefillSession = "" }) {
           </nav>
 
           <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-            {/* Navbar Language Selector */}
-            <div style={{ display:"flex", alignItems:"center", gap:4, background:"var(--lp-bg-section)", border:"1px solid var(--lp-border-2)", borderRadius:10, padding:"4px 8px" }}>
+            {/* Navbar Language Selector (hidden on phones: the floating controls cover it) */}
+            <div className="nav-extra" style={{ display:"flex", alignItems:"center", gap:4, background:"var(--lp-bg-section)", border:"1px solid var(--lp-border-2)", borderRadius:10, padding:"4px 8px" }}>
               <Globe size={14} style={{ color:"var(--lp-text-3)" }} />
-              <select value={lang} onChange={(e) => { setLang(e.target.value); localStorage.setItem("rifqa-lang", e.target.value); }}
+              <select aria-label="Langue" value={lang} onChange={(e) => { setLang(e.target.value); localStorage.setItem("rifqa-lang", e.target.value); }}
                 style={{ background:"transparent", border:"none", color:"var(--lp-text)", fontSize:12, fontWeight:700, outline:"none", cursor:"pointer" }}>
                 {LANGUAGES.map(l => (
                   <option key={l.code} value={l.code} style={{ background:"var(--lp-bg-card-s)", color:"var(--lp-text)" }}>
@@ -538,7 +366,9 @@ export default function LandingPage({ onOpenAuth, prefillSession = "" }) {
             {/* Navbar Theme Toggle */}
             <motion.button whileHover={{ scale:1.08 }} whileTap={{ scale:0.92 }}
               onClick={toggle}
+              className="nav-extra"
               title={isDark ? "Mode clair" : "Mode sombre"}
+              aria-label={isDark ? "Mode clair" : "Mode sombre"}
               style={{ width:36, height:36, borderRadius:10, display:"flex", alignItems:"center", justifyContent:"center", background:"var(--lp-bg-section)", border:"1px solid var(--lp-border-2)", color:"var(--lp-text-2)", cursor:"pointer", flexShrink:0 }}>
               {isDark ? <Sun size={16} /> : <Moon size={16} />}
             </motion.button>
@@ -815,12 +645,6 @@ export default function LandingPage({ onOpenAuth, prefillSession = "" }) {
         </div>
       </footer>
 
-      {/* ── AUTH MODAL (in-page fallback) ───────────────────────────────── */}
-      <AnimatePresence>
-        {showModal && (
-          <AuthModal defaultTab={modalTab} onClose={() => setShowModal(false)} onJoin={s => { setShowModal(false); if(onOpenAuth) onOpenAuth(modalTab); }} prefillSession={prefillSession} />
-        )}
-      </AnimatePresence>
     </div>
   );
 }

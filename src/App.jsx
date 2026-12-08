@@ -1,17 +1,41 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import LandingPage from "./components/LandingPage.jsx";
-import JoinScreen from "./components/JoinScreen.jsx";
-import MainApp from "./MainApp.jsx";
+import { isValidSessionId, normalizeSessionCode } from "./lib/session.js";
+
+// The map screen (Leaflet + Firestore listeners) and the auth screen are only
+// downloaded when needed, so the landing page loads fast on mobile data.
+const JoinScreen = lazy(() => import("./components/JoinScreen.jsx"));
+const MainApp = lazy(() => import("./MainApp.jsx"));
+
+function ScreenLoader() {
+  return (
+    <div role="status" aria-live="polite" style={{
+      minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center",
+      background: "var(--lp-bg, #0A0A0F)", color: "var(--lp-text-2, #8888AA)", fontSize: 14,
+    }}>
+      Chargement…
+    </div>
+  );
+}
 
 const STORAGE_KEY = "rifqa-session-v2";
 
 function loadSaved() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; }
-  catch { return null; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return saved && isValidSessionId(saved.sessionId) && saved.userName ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function readUrlSession() {
+  const code = normalizeSessionCode(new URLSearchParams(window.location.search).get("s") || "");
+  return isValidSessionId(code) ? code : "";
 }
 
 export default function App() {
-  const urlSession = new URLSearchParams(window.location.search).get("s");
+  const [urlSession] = useState(readUrlSession);
   const [authView, setAuthView] = useState("landing");
   const [authTab, setAuthTab] = useState("signin");
   const [session, setSession] = useState(() => {
@@ -27,19 +51,25 @@ export default function App() {
   }, []);
 
   function handleJoin(s) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    // Only what is needed to resume: never store email or uid in localStorage
+    const toSave = { sessionId: s.sessionId, userName: s.userName };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
     try {
       const newUrl = `${window.location.pathname}?s=${encodeURIComponent(s.sessionId)}`;
       window.history.replaceState(null, "", newUrl);
-    } catch (_) {}
-    setSession(s);
+    } catch {
+      // history API unavailable (e.g. sandboxed iframe): not critical
+    }
+    setSession(toSave);
   }
 
   function handleLeave() {
     localStorage.removeItem(STORAGE_KEY);
     try {
       window.history.replaceState(null, "", window.location.pathname);
-    } catch (_) {}
+    } catch {
+      // history API unavailable (e.g. sandboxed iframe): not critical
+    }
     setSession(null);
     setAuthView("landing");
     setAuthTab("signin");
@@ -53,22 +83,26 @@ export default function App() {
   if (!session) {
     if (authView === "login") {
       return (
-        <JoinScreen
-          onJoin={handleJoin}
-          prefillSession={urlSession || ""}
-          defaultTab={authTab}
-          onBack={() => setAuthView("landing")}
-        />
+        <Suspense fallback={<ScreenLoader />}>
+          <JoinScreen
+            onJoin={handleJoin}
+            prefillSession={urlSession}
+            defaultTab={authTab}
+            onBack={() => setAuthView("landing")}
+          />
+        </Suspense>
       );
     }
-    return <LandingPage onOpenAuth={handleOpenAuth} prefillSession={urlSession || ""} />;
+    return <LandingPage onOpenAuth={handleOpenAuth} />;
   }
 
   return (
-    <MainApp
-      sessionId={session.sessionId}
-      userName={session.userName}
-      onLeave={handleLeave}
-    />
+    <Suspense fallback={<ScreenLoader />}>
+      <MainApp
+        sessionId={session.sessionId}
+        userName={session.userName}
+        onLeave={handleLeave}
+      />
+    </Suspense>
   );
 }

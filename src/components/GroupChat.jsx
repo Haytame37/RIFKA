@@ -30,7 +30,7 @@ function Avatar({ name, color, size = 28 }) {
   );
 }
 
-export default function GroupChat({ sessionId, myUid, myName, myColor, members, onSendMessage, messages }) {
+export default function GroupChat({ myUid, onSendMessage, messages }) {
   const [text, setText] = useState("");
   const [showQuick, setShowQuick] = useState(false);
   const bottomRef = useRef(null);

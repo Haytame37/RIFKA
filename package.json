@@ -1,15 +1,31 @@
 {
   "name": "rifka",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "RIFQA (رفقاء): real-time group navigation — live positions, shared meeting point, walking routes, regroup alerts and chat.",
+  "homepage": "https://rifka-demo.web.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Haytame37/RIFKA.git"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-rifka \"vitest run --config vitest.rules.config.js\"",
+    "check": "npm run lint && npm test && npm run build",
+    "deploy": "npm run check && firebase deploy --only hosting,firestore:rules"
   },
   "dependencies": {
     "firebase": "^12.16.0",
+    "framer-motion": "^11.18.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.415.0",
     "qrcode": "^1.5.4",
@@ -17,10 +33,17 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
     "firebase-tools": "^15.24.0",
-    "vite": "^5.3.4"
+    "globals": "^17.15.0",
+    "vite": "^5.3.4",
+    "vitest": "^3.2.7"
   }
 }

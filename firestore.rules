@@ -1,8 +1,126 @@
 rules_version = '2';
+
+// RIFQA security model
+// --------------------
+// * Every user is signed in (email account or anonymous guest).
+// * A group ("session") is joined by knowing its id: an invite link or QR code.
+//   Ids carry ~51 bits of randomness (src/lib/session.js), so they cannot be guessed.
+// * Only members of a session (users who have a members/{uid} document in it) can read
+//   its positions, chat and alerts. Nobody can list sessions or query across them.
+// * Each user can only write their own member document, and every write is validated.
+// Tested in tests/firestore.rules.test.js against the Firestore emulator.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if true;
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMember(sid) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/sessions/$(sid)/members/$(request.auth.uid));
+    }
+
+    function validSessionId(sid) {
+      return sid.matches('^[a-z0-9-]{4,64}$');
+    }
+
+    function shortString(v, maxLen) {
+      return v is string && v.size() > 0 && v.size() <= maxLen;
+    }
+
+    function validColor(v) {
+      return v is string && v.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function latOrNull(v) {
+      return v == null || (v is number && v >= -90 && v <= 90);
+    }
+
+    function lngOrNull(v) {
+      return v == null || (v is number && v >= -180 && v <= 180);
+    }
+
+    // TTL field: the Firestore TTL policy deletes the document once this passes.
+    // Capped at 48 h so nobody can keep their data around longer than promised.
+    function validExpiry(v) {
+      return v is timestamp && v <= request.time + duration.value(48, 'h');
+    }
+
+    match /sessions/{sid} {
+      // The parent document is never used.
+      allow read, write: if false;
+
+      match /members/{uid} {
+        function validMember(d, ownerUid) {
+          return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'updatedAt', 'expireAt'])
+            && d.uid == ownerUid
+            && shortString(d.name, 40)
+            && validColor(d.color)
+            && latOrNull(d.lat)
+            && lngOrNull(d.lng)
+            && (!('accuracy' in d) || d.accuracy == null || (d.accuracy is number && d.accuracy >= 0))
+            && (!('gpsLive' in d) || d.gpsLive is bool)
+            && d.online is bool
+            && d.updatedAt == request.time
+            && (!('expireAt' in d) || validExpiry(d.expireAt));
+        }
+
+        allow get: if signedIn() && (request.auth.uid == uid || isMember(sid));
+        allow list: if isMember(sid);
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && validSessionId(sid)
+          && validMember(request.resource.data, uid);
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      match /meta/{kind} {
+        function validMeta(metaKind, d) {
+          return (metaKind == 'regroup'
+                    && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt'])
+                    && d.id is int && d.active is bool
+                    && d.triggeredBy == request.auth.uid
+                    && shortString(d.triggeredByName, 40)
+                    && d.triggeredAt == request.time)
+            || (metaKind == 'meetingPoint'
+                    && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt'])
+                    && (d.active == false
+                        || (d.active == true
+                            && d.lat is number && latOrNull(d.lat)
+                            && d.lng is number && lngOrNull(d.lng)
+                            && shortString(d.name, 200)
+                            && shortString(d.setBy, 40)
+                            && d.setByUid == request.auth.uid
+                            && d.updatedAt == request.time)))
+            || (metaKind == 'ping'
+                    && d.keys().hasOnly(['pingId', 'to', 'from', 'ts'])
+                    && d.pingId is int
+                    && d.to is string
+                    && exists(/databases/$(database)/documents/sessions/$(sid)/members/$(d.to))
+                    && shortString(d.from, 40)
+                    && d.ts is int);
+        }
+
+        allow read: if isMember(sid);
+        allow write: if isMember(sid) && kind in ['regroup', 'meetingPoint', 'ping'] && validMeta(kind, request.resource.data);
+      }
+
+      match /messages/{messageId} {
+        allow read: if isMember(sid);
+        allow create: if isMember(sid)
+          && request.resource.data.keys().hasOnly(['text', 'uid', 'name', 'color', 'type', 'ts', 'expireAt'])
+          && request.resource.data.uid == request.auth.uid
+          && shortString(request.resource.data.text, 500)
+          && shortString(request.resource.data.name, 40)
+          && validColor(request.resource.data.color)
+          && request.resource.data.type in ['user', 'system']
+          && request.resource.data.ts == request.time
+          && (!('expireAt' in request.resource.data) || validExpiry(request.resource.data.expireAt));
+        // Messages are immutable.
+        allow update, delete: if false;
+      }
     }
   }
 }

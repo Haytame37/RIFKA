@@ -3,6 +3,30 @@ import { Sun, Moon, Globe } from "lucide-react";
 import RifqaLogo from "./RifqaLogo.jsx";
 import { auth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, signInAnonymously } from "../config/firebase.js";
 import { LANGUAGES, TRANSLATIONS } from "../config/i18n.js";
+import { createSessionId, normalizeSessionCode, isValidSessionId } from "../lib/session.js";
+
+function authErrorMessage(err) {
+  switch (err?.code) {
+    case "auth/email-already-in-use":
+      return "Cet email est déjà utilisé. Veuillez vous connecter.";
+    case "auth/invalid-credential":
+    case "auth/user-not-found":
+    case "auth/wrong-password":
+      return "Email ou mot de passe incorrect.";
+    case "auth/invalid-email":
+      return "Adresse email invalide.";
+    case "auth/weak-password":
+      return "Mot de passe trop faible (6 caractères minimum).";
+    case "auth/too-many-requests":
+      return "Trop de tentatives. Réessayez dans quelques minutes.";
+    case "auth/network-request-failed":
+      return "Pas de connexion internet. Vérifiez votre réseau et réessayez.";
+    case "auth/operation-not-allowed":
+      return "Ce mode de connexion n'est pas activé sur le serveur.";
+    default:
+      return "Une erreur est survenue. Réessayez.";
+  }
+}
 
 export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "signin", onBack }) {
   const [tab, setTab] = useState(defaultTab === "guest" ? "guest" : defaultTab); // "signin" | "signup" | "guest"
@@ -19,17 +43,37 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
   const toggleTheme = () => setTheme(t => t === "dark" ? "light" : "dark");
   const t = TRANSLATIONS[lang] || TRANSLATIONS.fr;
 
+  // Screen readers and spell-checkers need the page language
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   // Form fields
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState(prefillSession === "demo-session" ? "" : prefillSession);
+  const [code, setCode] = useState(prefillSession);
   const [guestMode, setGuestMode] = useState(prefillSession ? "join" : "create");
   
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   // Handle Form Submission
+  // Every path either joins a group or shows an error: there is no silent
+  // fallback into a shared group, because joining starts broadcasting the
+  // user's live location to everyone in it.
+  function resolveSessionId(fallbackName) {
+    const typed = normalizeSessionCode(code);
+    if (typed) {
+      if (!isValidSessionId(typed)) {
+        setError("Code de groupe invalide (lettres, chiffres et tirets uniquement).");
+        return null;
+      }
+      return typed;
+    }
+    return createSessionId(fallbackName);
+  }
+
   async function handleSubmit() {
     setError("");
 
@@ -38,17 +82,19 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
       if (!name.trim()) return setError("Entrez votre prénom ou pseudo");
       if (guestMode === "join" && !code.trim()) return setError("Entrez le code d'invitation");
 
-      const sessionId = guestMode === "create"
-        ? `${name.trim().toLowerCase().replace(/\s+/g, "-")}-${Math.random().toString(36).slice(2, 7)}`
-        : code.trim().toLowerCase().replace(/\s+/g, "-");
+      const sessionId = guestMode === "create" ? createSessionId(name) : resolveSessionId(name);
+      if (!sessionId) return;
 
       setLoading(true);
       try {
-        await signInAnonymously(auth).catch(() => {});
-      } catch (_) {}
-      setLoading(false);
-
-      onJoin({ sessionId, userName: name.trim() });
+        if (!auth.currentUser) await signInAnonymously(auth);
+        onJoin({ sessionId, userName: name.trim() });
+      } catch (err) {
+        console.error(err);
+        setError(authErrorMessage(err));
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
@@ -58,32 +104,17 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
       if (!email.trim() || !email.includes("@")) return setError("Entrez une adresse email valide");
       if (!password || password.length < 6) return setError("Le mot de passe doit contenir au moins 6 caractères");
 
+      const sessionId = resolveSessionId(name);
+      if (!sessionId) return;
+
       setLoading(true);
       try {
         const userCred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        if (userCred.user) {
-          await updateProfile(userCred.user, { displayName: name.trim() });
-        }
-        
-        const sessionId = code.trim() 
-          ? code.trim().toLowerCase().replace(/\s+/g, "-")
-          : `group-${Math.random().toString(36).slice(2, 8)}`;
-
-        onJoin({
-          sessionId,
-          userName: name.trim(),
-          userEmail: email.trim(),
-          uid: userCred.user?.uid
-        });
+        await updateProfile(userCred.user, { displayName: name.trim() });
+        onJoin({ sessionId, userName: name.trim() });
       } catch (err) {
         console.error(err);
-        if (err.code === "auth/email-already-in-use") {
-          setError("Cet email est déjà utilisé. Veuillez vous connecter.");
-        } else {
-          // Fallback login if offline or demo
-          const sessionId = code.trim() ? code.trim() : `group-${Math.random().toString(36).slice(2, 8)}`;
-          onJoin({ sessionId, userName: name.trim(), userEmail: email.trim() });
-        }
+        setError(authErrorMessage(err));
       } finally {
         setLoading(false);
       }
@@ -99,30 +130,11 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
       try {
         const userCred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const displayName = userCred.user?.displayName || email.split("@")[0];
-
-        const sessionId = code.trim() 
-          ? code.trim().toLowerCase().replace(/\s+/g, "-") 
-          : `group-${Math.random().toString(36).slice(2, 8)}`;
-
-        onJoin({
-          sessionId,
-          userName: displayName,
-          userEmail: email.trim(),
-          uid: userCred.user?.uid
-        });
+        const sessionId = resolveSessionId(displayName);
+        if (sessionId) onJoin({ sessionId, userName: displayName });
       } catch (err) {
         console.error(err);
-        if (err.code === "auth/invalid-credential" || err.code === "auth/user-not-found" || err.code === "auth/wrong-password") {
-          setError("Email ou mot de passe incorrect.");
-        } else {
-          // Fallback sign in
-          const displayName = email.split("@")[0];
-          onJoin({
-            sessionId: "demo-session",
-            userName: displayName,
-            userEmail: email.trim()
-          });
-        }
+        setError(authErrorMessage(err));
       } finally {
         setLoading(false);
       }
@@ -258,7 +270,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
         </div>
 
         {/* INVITATION LINK BANNER */}
-        {prefillSession && prefillSession !== "demo-session" && (
+        {prefillSession && (
           <div style={{
             background: "rgba(16, 185, 129, 0.12)",
             border: "1px solid rgba(16, 185, 129, 0.3)",
@@ -446,7 +458,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
                 />
               </div>
 
-              {(!prefillSession || prefillSession === "demo-session") && (
+              {!prefillSession && (
                 <div>
                   <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                     <button

@@ -1,86 +1,267 @@
-# RIFQA — رفقاء · COMPANIONS
+<a id="readme-top"></a>
 
-> *A group navigation app that keeps companions connected, synchronized, and safe — even in complex, crowded environments.*
+<div align="center">
 
-RIFQA is a real-time pedestrian group navigation and presence application designed for travel groups, events, and medina explorations. It combines real-time Firebase Firestore synchronization, high-accuracy GPS tracking, pedometer-style radar view, automatic central meeting point calculation (barycenter), pedestrian routing via GraphHopper, and system notifications.
+[![CI][ci-shield]][ci-url]
+[![Live demo][live-shield]][live-url]
+[![Languages][lang-shield]](#usage)
 
----
+</div>
 
-## 🌟 Core Features & Enhancements
+<br />
+<div align="center">
+  <a href="https://rifka-demo.web.app">
+    <img src="public/icons/icon-512.png" alt="RIFQA logo" width="96">
+  </a>
 
-### 🗺️ Live GPS Map & Pedestrian Routing
-- **Interactive OpenStreetMap + Leaflet**: Displays all group members in real-time with customized avatars and colored pulses.
-- **Pedestrian Walking Paths (GraphHopper API)**: Calculates exact walking routes for each member to the active group rendezvous point.
-- **Stray Member Alert Banner**: Warns the group automatically if any member lags behind (> 200 meters away).
+  <h3 align="center">RIFQA · رفقاء · Companions</h3>
 
-### 📍 Centralized Meeting Point (RDV) & Automatic Barycenter
-- **Single Active Group Rendezvous**: Centralized state stored at `sessions/{sessionId}/meta/meetingPoint` ensuring all members sync to one location.
-- **Manual Selection**: Select meeting points via interactive map click, location search (Nominatim API), or precise GPS coordinates.
-- **⚡ Automatic Central Point (Barycenter / Dijkstra)**: Calculates the geometric center of all active group members to determine the fairest, minimal walking distance location for everyone.
+  <p align="center">
+    <b>Never lose your group in a crowd again.</b>
+    <br />
+    Real-time group navigation for medinas, stadiums, festivals and trips:
+    live positions, one shared meeting point, walking routes, a one-tap regroup alert and a group chat.
+    <br />
+    Built at Summer School 26 · Rabat, Morocco
+    <br />
+    <br />
+    <a href="https://rifka-demo.web.app"><strong>Open the live demo »</strong></a>
+    <br />
+    <br />
+    <a href="https://github.com/Haytame37/RIFKA/issues/new?template=bug-report.md">Report a bug</a>
+    &middot;
+    <a href="https://github.com/Haytame37/RIFKA/issues/new?template=feature-request.md">Request a feature</a>
+  </p>
+</div>
 
-### 💬 Real-Time Group Chat
-- **Instant Firestore Messaging**: Synchronized chat room per session (`sessions/{sessionId}/messages`) ordered chronologically.
-- **iMessage Dark Aesthetics**: Bubble styling with user avatar colors, names, and exact timestamps.
-- **System Event Auto-Messages**: Automatically broadcasts system alerts into the chat for key actions (e.g., *Point de RDV fixé*, *Regroupement urgent*, *Point retiré*).
-- **Quick Reply Shortcuts (⚡)**: One-tap predefined status buttons (*👍 OK*, *📍 J'arrive*, *⏳ Attends*, *✅ Arrivé*, etc.) for quick messaging on mobile while walking.
+<details>
+  <summary>Table of contents</summary>
+  <ol>
+    <li><a href="#about-the-project">About the project</a>
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#built-with">Built with</a></li>
+      </ul>
+    </li>
+    <li><a href="#getting-started">Getting started</a></li>
+    <li><a href="#usage">Usage</a></li>
+    <li><a href="#architecture">Architecture</a></li>
+    <li><a href="#security--privacy">Security & privacy</a></li>
+    <li><a href="#tests--ci">Tests & CI</a></li>
+    <li><a href="#deployment">Deployment</a></li>
+    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#license">License</a></li>
+    <li><a href="#team">Team</a></li>
+  </ol>
+</details>
 
-### 🚨 High-Priority Regroup Modal & System Notifications
-- **Urgent Regroup Alert (`REGROUP`)**: Triggers an immersive modal with haptic feedback (vibration) and audio cues to gather all group members immediately.
-- **Individual Pings**: Send direct visual and sound pings to specific members (`🔔 Ping`).
-- **Web / Push Notifications**: Triggers native browser/system notifications so backgrounded or locked devices still receive urgent alerts.
+## About the project
 
-### 🧭 Medina Radar Mode
-- **Proximity Radar**: Astrolabe-style relative bearing and distance view using the Haversine formula, ideal for quick visual orientation.
+<div align="center">
+  <img src="docs/screenshots/landing-desktop.webp" alt="RIFQA landing page with a live group radar" width="800">
+</div>
 
-### 📱 Seamless Sharing & Onboarding
-- **On-Device QR Code**: Instant QR code generation for scanning via mobile device.
-- **Deep Link Join**: Joining via `https://rifka-demo.web.app/?s=SESSION_ID`.
+<br />
 
----
+In a medina, a stadium or a festival, groups split up in minutes and phone calls don't help: nobody can describe where they are. RIFQA turns a group into a live map. One person creates a group, shares a link or a QR code, and everyone who opens it appears on the same map in real time. No app store, no account required.
 
-## 🏗️ Technical Architecture
+<div align="center">
+  <img src="docs/screenshots/join-mobile.webp" alt="Joining a group from an invite link" width="260">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/landing-mobile-dark.webp" alt="Landing page in dark mode on a phone" width="260">
+</div>
+
+### Features
+
+- **Live group map**: every member on an OpenStreetMap / satellite map with an accuracy circle, updated within seconds of moving.
+- **Shared meeting point (RDV)**: pick it on the map, search a place, or let RIFQA compute it.
+- **Fairest meeting point**: the *geometric median* of the group (Weiszfeld's algorithm), the spot that minimises the **total distance** everyone walks. A plain average would minimise squared distances and get pulled towards whoever is furthest away.
+- **Walking routes** for each member to the meeting point (GraphHopper foot profile, OSRM foot fallback).
+- **Regroup alert**: a full-screen alarm with sound and vibration on every member's phone.
+- **Ping** a single member, who gets a sound, a vibration and a system notification.
+- **Stray detection**: a warning when someone is more than 200 m away.
+- **Radar view**: bearing and distance to each member, for orientation when the map is too busy.
+- **Group chat** with quick replies (*J'arrive*, *Attends*, *Arrivé*…).
+- **Invite by link or QR code**, join as a guest or with an account.
+- **4 languages** on the landing and sign-in pages (FR, EN, ES, AR), light and dark themes, can be added to the home screen (web app manifest).
+
+### Built with
+
+- [React 18](https://react.dev) + [Vite 5](https://vitejs.dev)
+- [Firebase](https://firebase.google.com): Firestore (real-time sync), Authentication (anonymous + email), Hosting
+- [Leaflet](https://leafletjs.com) with [OpenStreetMap](https://www.openstreetmap.org) and Esri World Imagery tiles
+- [GraphHopper](https://www.graphhopper.com) / [OSRM](https://project-osrm.org) for walking routes, [Nominatim](https://nominatim.org) and [Overpass](https://overpass-api.de) for place search and names
+- [Framer Motion](https://www.framer.com/motion/), [Lucide](https://lucide.dev) icons
+- [Vitest](https://vitest.dev), [ESLint](https://eslint.org), [@firebase/rules-unit-testing](https://firebase.google.com/docs/rules/unit-tests), GitHub Actions
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20 or later (22 recommended, see `.nvmrc`)
+- Java 11+ only if you want to run the security-rules tests locally
+
+### Installation
+
+```bash
+git clone https://github.com/Haytame37/RIFKA.git
+cd RIFKA
+npm ci
+cp .env.example .env.local   # optional: add a GraphHopper key
+npm run dev
+```
+
+Open http://localhost:5173. Geolocation needs HTTPS or `localhost`; to test on a phone, deploy a preview or use a tunnel.
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run lint` | ESLint (React + hooks rules) |
+| `npm test` | Unit tests (geometry, presence, session ids, HTML escaping) |
+| `npm run test:rules` | Firestore security-rules tests in the emulator |
+| `npm run check` | Lint + tests + production build |
+| `npm run deploy` | `check`, then deploy hosting and Firestore rules |
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Usage
+
+1. **Create a group**: *Commencer* → enter a name → *Accéder à la carte*. A group id such as `haytame-k7m2q9xw4c` is created.
+2. **Invite**: *Inviter* shows a QR code and a link (`https://rifka-demo.web.app/?s=<group-id>`). Anyone who opens it lands on the join screen with the group pre-filled.
+3. **Meet**: *+ RDV* to pick a point, or *RDV Central* for the fairest point. Everyone sees their walking route.
+4. **Regroup**: *REGROUP* rings every phone in the group. *Ping* rings one person.
+5. **Leave**: *Quitter* removes your position from the group immediately.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Architecture
 
 ```
 RIFKA/
+├── public/                 manifest, service worker (notifications), icons
 ├── src/
-│   ├── MainApp.jsx             # Main application orchestrator & Firestore sync
-│   ├── App.jsx                 # Root component (JoinScreen vs MainApp)
+│   ├── main.jsx            entry: error boundary + service worker
+│   ├── App.jsx             routing between landing, sign-in and the map (lazy-loaded)
+│   ├── MainApp.jsx         the group screen: Firestore sync, alerts, meeting point
 │   ├── components/
-│   │   ├── MapView.jsx         # Leaflet map, member markers & GraphHopper walking routes
-│   │   ├── RadarView.jsx       # Relative bearing astrolabe radar view
-│   │   ├── MemberSheet.jsx     # Bottom drawer drawer with online list, distances & action bar
-│   │   ├── RDVPickerBar.jsx    # Top floating bar for location search & automatic barycenter
-│   │   ├── RegroupModal.jsx    # Urgent full-screen regroup alert modal
-│   │   └── InviteModal.jsx     # QR Code and share link generator modal
-│   ├── hooks/
-│   │   └── useGeoLocation.js   # Live high-accuracy HTML5 Geolocation hook
-│   └── config/
-│       └── firebase.js         # Firebase app initialization & exports
+│   │   ├── LandingPage.jsx     marketing page (4 languages, themes)
+│   │   ├── JoinScreen.jsx      sign in, sign up, guest join
+│   │   ├── MapView.jsx         Leaflet map, markers, routes
+│   │   ├── RadarView.jsx       bearing/distance radar
+│   │   ├── MemberSheet.jsx     bottom sheet: members, actions, chat tab
+│   │   ├── GroupChat.jsx       chat with quick replies
+│   │   ├── RDVPickerBar.jsx    meeting-point picker and place search
+│   │   ├── InviteModal.jsx     QR code and share link
+│   │   └── ErrorBoundary.jsx   crash screen with a way out
+│   ├── hooks/useGeoLocation.js live GPS
+│   ├── lib/                pure, unit-tested logic
+│   │   ├── geo.js              haversine, bearing, geometric median
+│   │   ├── presence.js         heartbeat, stale members, event expiry, retention
+│   │   ├── session.js          unguessable group ids, invite-link parsing
+│   │   ├── routing.js          GraphHopper → OSRM fallback
+│   │   ├── html.js             escaping for Leaflet tooltips
+│   │   └── notify.js           notifications through the service worker
+│   └── config/             Firebase init, translations
+├── tests/                  Vitest unit tests + Firestore rules tests
+├── firestore.rules         security rules
+└── .github/workflows/      CI (lint, tests, rules, build) and optional deploy
 ```
 
----
+**Data model (Firestore)**
 
-## 🛠️ Stack
+```
+sessions/{groupId}/members/{uid}      name, color, lat, lng, accuracy, online, updatedAt, expireAt
+sessions/{groupId}/meta/meetingPoint  active, lat, lng, name, setBy, setByUid
+sessions/{groupId}/meta/regroup       id, active, triggeredBy, triggeredAt
+sessions/{groupId}/meta/ping          pingId, to, from, ts
+sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expireAt
+```
 
-- **Frontend:** React 18 + Vite
-- **Mapping & Routing:** Leaflet.js, OpenStreetMap, GraphHopper Walking Routing API
-- **Real-Time Data:** Firebase Firestore (Realtime listeners & Anonymous Auth)
-- **Geocoding & Search:** Nominatim OpenStreetMap API & Overpass API
-- **Deployment:** Firebase Hosting (HTTPS required for HTML5 Geolocation API)
+**Sync strategy**: each phone checks its position every 2 s and writes only when it moved 5 m or more, plus a heartbeat every 15 s. A member with no heartbeat for 45 s is shown offline. Routes are recomputed only when a member moved 25 m (yourself) or 60 m (others), not on every update.
 
----
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-## 🌐 Live Demo & Deployment
+## Security & privacy
 
-- **Live App URL:** [https://rifka-demo.web.app](https://rifka-demo.web.app)
-- **Source Repository:** [https://github.com/Haytame37/RIFKA](https://github.com/Haytame37/RIFKA)
+Location is sensitive data, so access is enforced on the server by [`firestore.rules`](firestore.rules), not by the app:
 
-### Deploy Command:
+- Only **signed-in members of a group** can read its positions, chat and alerts. There is no way to list groups or query across them.
+- A group id contains **10 random characters from the Web Crypto API** (~51 bits), so it cannot be guessed. The invite link is the key: share it only with your group.
+- Each user can write **only their own** position, and every write is validated: field whitelist, coordinate ranges, name length, colour format, server timestamps.
+- Member names and place names are **HTML-escaped** before they reach the map.
+- Chat messages are immutable.
+
+**Data retention**: *Quitter* deletes your position immediately. Positions and messages also carry an `expireAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
+
 ```bash
-npm run build
-npx firebase deploy --only hosting:rifka-demo
+gcloud firestore fields ttls update expireAt --collection-group=members  --enable-ttl --project=rifka-demo
+gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --project=rifka-demo
 ```
 
----
+The Firebase web config in `src/config/firebase.js` is public by design: it identifies the project, it does not grant access.
 
-*Built for Summer School 26 · Rabat, Morocco*
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Tests & CI
+
+- **Unit tests** (`npm test`): geometry (distances, bearings, geometric median beats the average), presence and heartbeat rules, write throttling, group ids, invite-link parsing, HTML escaping.
+- **Security-rules tests** (`npm run test:rules`): outsiders can't read a group, nobody can write someone else's position or scrape all groups, invalid data is rejected, messages are immutable, and more.
+- **GitHub Actions** runs lint, unit tests, the rules tests in the Firestore emulator and a production build on every push and pull request.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Deployment
+
+Manual:
+
+```bash
+npx firebase login
+npm run deploy        # lint + tests + build, then hosting + Firestore rules
+```
+
+Automatic (optional): `.github/workflows/deploy.yml` deploys after CI passes on `main`. It stays off until you add the `FIREBASE_SERVICE_ACCOUNT` secret and set the repository variable `FIREBASE_DEPLOY=true` (instructions at the top of the file).
+
+**Before real traffic**: restrict the GraphHopper key to your domain, and use your own routing server or a paid plan. The public OSRM, Nominatim and Overpass servers only allow light use.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Roadmap
+
+- [x] Live map, meeting point, walking routes, regroup, ping, chat, radar
+- [x] Server-side security rules, data retention, CI
+- [ ] Push notifications that wake a locked phone (Firebase Cloud Messaging + Cloud Function)
+- [ ] Translate the group screen (FR only today) to EN, ES and AR
+- [ ] Group owner: remove a member, rotate the invite link
+- [ ] Offline map tiles for the medina
+- [ ] Firebase App Check to block scripted abuse
+
+See the [open issues](https://github.com/Haytame37/RIFKA/issues) for the full list.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Contributing
+
+1. Fork the project and create a branch (`git checkout -b feat/my-feature`)
+2. Run `npm run check` before committing
+3. Commit with a clear message (`feat: …`, `fix: …`, `docs: …`)
+4. Open a pull request: CI must pass
+
+## License
+
+No license has been chosen yet: all rights reserved by the authors until one is added.
+
+## Team
+
+- **Haytame El Atraoui** · [@Haytame37](https://github.com/Haytame37)
+- **Imane Mekkaoui**
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+[ci-shield]: https://img.shields.io/github/actions/workflow/status/Haytame37/RIFKA/ci.yml?branch=main&style=for-the-badge&label=CI
+[ci-url]: https://github.com/Haytame37/RIFKA/actions/workflows/ci.yml
+[live-shield]: https://img.shields.io/badge/live-rifka--demo.web.app-4F46E5?style=for-the-badge
+[live-url]: https://rifka-demo.web.app
+[lang-shield]: https://img.shields.io/badge/languages-FR%20·%20EN%20·%20ES%20·%20AR-10B981?style=for-the-badge

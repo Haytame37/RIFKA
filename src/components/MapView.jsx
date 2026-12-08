@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { escapeHtml, safeColor } from "../lib/html.js";
+import { haversineMeters } from "../lib/geo.js";
+import { fetchWalkingRoute } from "../lib/routing.js";
+
+// Re-route a member only when they moved this far from where their last route started.
+const REROUTE_SELF_M = 25;
+const REROUTE_OTHERS_M = 60;
 
 const RABAT_CENTER = [34.0252, -6.834];
 
-function makeIcon(color, isYou, size = 14, isStray = false) {
+function makeIcon(rawColor, isYou, size = 14, isStray = false) {
+  const color = safeColor(rawColor);
   return L.divIcon({
     className: "",
     html: `
@@ -27,7 +35,7 @@ function makeIcon(color, isYou, size = 14, isStray = false) {
   });
 }
 
-export default function MapView({ members, meetingPoint, myUid, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), viewMode = "map", onMapClick }) {
+export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPoint, strayMemberIds = new Set(), viewMode = "map", onMapClick }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef({});
@@ -41,18 +49,16 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
   useEffect(() => {
     if (mapRef.current) return;
 
-    // Google Maps Layers + OSM Fallback
-    const googleHybrid = L.tileLayer(
-      "https://mt0.google.com/vt/lyrs=y&hl=fr&x={x}&y={y}&z={z}",
-      { attribution: "© Google", maxZoom: 20 }
-    );
-    const googleStreets = L.tileLayer(
-      "https://mt0.google.com/vt/lyrs=m&hl=fr&x={x}&y={y}&z={z}",
-      { attribution: "© Google", maxZoom: 20 }
-    );
+    // Tile layers. Google's raw tile URLs (mt0.google.com/vt) are not allowed outside the
+    // official Maps SDKs, so the app uses OpenStreetMap plus Esri World Imagery, both of
+    // which allow this kind of use with attribution.
     const osm = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { attribution: "© OpenStreetMap", maxZoom: 19 }
+      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>", maxZoom: 19 }
+    );
+    const satellite = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "Imagery © Esri, Maxar, Earthstar Geographics", maxZoom: 19 }
     );
 
     const map = L.map(containerRef.current, {
@@ -60,12 +66,12 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
       maxZoom: 19, minZoom: 3,
       zoomControl: false,
       attributionControl: true,
-      layers: [googleHybrid],
+      layers: [osm],
     });
 
     L.control.layers(
-      { "🛰️ Google Hybride": googleHybrid, "🗺️ Google Plan": googleStreets, "🌍 OpenStreetMap": osm },
-      null, { position: "topright", collapsed: true }
+      { "🗺️ Plan": osm, "🛰️ Satellite": satellite },
+      null, { position: "topleft", collapsed: true } // topright sat on top of the zoom buttons
     ).addTo(map);
 
     mapRef.current = map;
@@ -110,42 +116,39 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || members.length === 0) return;
+    if (!map) return;
 
-    const currentIds = new Set(members.map((m) => m.id));
+    // Members without a GPS fix are listed in the member sheet but get no marker:
+    // drawing them at a made-up position would be misleading in a safety app.
+    const located = members.filter((m) => m.lat != null && m.lng != null);
+    const locatedIds = new Set(located.map((m) => m.id));
 
     Object.keys(markersRef.current).forEach((id) => {
-      if (!currentIds.has(id)) {
+      if (!locatedIds.has(id)) {
         markersRef.current[id].remove();
         delete markersRef.current[id];
-        if (accCirclesRef.current[id]) { accCirclesRef.current[id].remove(); delete accCirclesRef.current[id]; }
+      }
+    });
+    Object.keys(accCirclesRef.current).forEach((id) => {
+      if (!locatedIds.has(id)) {
+        accCirclesRef.current[id].remove();
+        delete accCirclesRef.current[id];
       }
     });
 
-    const youMember = members.find((m) => m.isYou);
-    const youLat = youMember?.lat ?? RABAT_CENTER[0];
-    const youLng = youMember?.lng ?? RABAT_CENTER[1];
     const grouped = {};
     const latLngs = [];
 
-    members.forEach((m) => {
+    located.forEach((m) => {
       let lat = m.lat, lng = m.lng;
-      if (lat == null || lng == null) {
-        // Position par défaut légèrement aléatoire si pas de GPS
-        lat = youLat + (Math.random() - 0.5) * 0.0002;
-        lng = youLng + (Math.random() - 0.5) * 0.0002;
-      }
 
-      // "Spiderfy" : regrouper les positions identiques (à 11m près)
+      // "Spiderfy": members at the same spot (~11 m grid) are fanned out in a spiral
       const gridKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-      if (!grouped[gridKey]) grouped[gridKey] = 0;
-      const count = grouped[gridKey];
-      grouped[gridKey]++;
-
-      // Si quelqu'un est déjà à cette position, on le décale légèrement en spirale
+      const count = grouped[gridKey] ?? 0;
+      grouped[gridKey] = count + 1;
       if (count > 0) {
         const angle = count * 1.5;
-        const radius = 0.00006 * (1 + Math.floor(count / 5)); // environ 6 mètres
+        const radius = 0.00006 * (1 + Math.floor(count / 5)); // about 6 metres
         lat += Math.cos(angle) * radius;
         lng += Math.sin(angle) * radius;
       }
@@ -158,42 +161,51 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
           accCirclesRef.current[m.id].setLatLng([lat, lng]).setRadius(m.accuracy);
         } else {
           accCirclesRef.current[m.id] = L.circle([lat, lng], {
-            radius: m.accuracy, color: m.color, fillColor: m.color,
+            radius: m.accuracy, color: safeColor(m.color), fillColor: safeColor(m.color),
             fillOpacity: 0.07, weight: 1, dashArray: "4 4"
           }).addTo(map);
         }
+      } else if (accCirclesRef.current[m.id]) {
+        accCirclesRef.current[m.id].remove();
+        delete accCirclesRef.current[m.id];
       }
 
       const isStray = strayMemberIds.has(m.id);
+      const name = escapeHtml(m.name);
+      const label = isStray ? `⚠️ ${name} (Éloigné)` : (m.isYou ? `${name} (Vous)` : name);
+      const tooltipClass = isStray ? "rifqa-tooltip rifqa-stray-tooltip" : "rifqa-tooltip";
 
-      // Marker
-      if (markersRef.current[m.id]) {
-        markersRef.current[m.id].setLatLng([lat, lng]).setIcon(makeIcon(m.color, m.isYou, 14, isStray));
+      const existing = markersRef.current[m.id];
+      if (existing) {
+        existing.setLatLng([lat, lng]).setIcon(makeIcon(m.color, m.isYou, 14, isStray));
+        // Rebind so the label and its stray styling follow the member's state
+        if (existing.getTooltip()?.options.className !== tooltipClass) {
+          existing.unbindTooltip().bindTooltip(label, {
+            permanent: true, direction: "top", offset: [0, -20], className: tooltipClass,
+          });
+        } else {
+          existing.setTooltipContent(label);
+        }
       } else {
         markersRef.current[m.id] = L.marker([lat, lng], {
           icon: makeIcon(m.color, m.isYou, 14, isStray),
-          zIndexOffset: m.isYou ? 1000 : 0
+          zIndexOffset: m.isYou ? 1000 : 0,
+          title: m.name,
         })
-          .bindTooltip(isStray ? `⚠️ ${m.name} (Éloigné)` : (m.isYou ? `${m.name} (Vous)` : m.name), {
-            permanent: true, direction: "top",
-            offset: [0, -20], className: isStray ? "rifqa-tooltip rifqa-stray-tooltip" : "rifqa-tooltip"
-          })
+          .bindTooltip(label, { permanent: true, direction: "top", offset: [0, -20], className: tooltipClass })
           .addTo(map);
       }
     });
 
-    const hasRealLocation = members.some(m => m.lat != null);
-
-    if (!hasFittedRef.current && hasRealLocation) {
+    if (!hasFittedRef.current && latLngs.length > 0) {
       hasFittedRef.current = true;
-      const realPts = latLngs.filter((_, i) => members[i].lat != null);
-      if (realPts.length > 1) {
-        map.fitBounds(L.latLngBounds(realPts).pad(0.2), { animate: true, maxZoom: 18 });
-      } else if (realPts.length === 1) {
-        map.setView(realPts[0], 17, { animate: true });
+      if (latLngs.length > 1) {
+        map.fitBounds(L.latLngBounds(latLngs).pad(0.2), { animate: true, maxZoom: 18 });
+      } else {
+        map.setView(latLngs[0], 17, { animate: true });
       }
     }
-  }, [members]);
+  }, [members, strayMemberIds]);
 
   // ── Single Group RDV Map Marker ─────────────────────────────────────────────
   useEffect(() => {
@@ -206,7 +218,7 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
     }
 
     if (meetingPoint?.lat && meetingPoint?.lng && !meetingPoint.cleared) {
-      const labelText = `🎯 POINT DE RDV : ${meetingPoint.name || "Point de RDV"} (par ${meetingPoint.setBy || "un membre"})`;
+      const labelText = `🎯 POINT DE RDV : ${escapeHtml(meetingPoint.name || "Point de RDV")} (par ${escapeHtml(meetingPoint.setBy || "un membre")})`;
 
       const html = `
         <div style="position:relative;width:64px;height:64px;margin:-64px 0 0 -32px;pointer-events:auto;cursor:pointer">
@@ -248,19 +260,25 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
   // ── Pedestrian Routing to RDV — Each device routes for itself + other members ──
   const [myRouteInfo, setMyRouteInfo] = useState(null);
 
+  // Per-member cache: { origin: {lat,lng}, destKey, result }. Without it every GPS
+  // update from any member re-requested a route for every member on every device.
+  const routeCacheRef = useRef({});
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     // Clear routes if no active RDV
-    if (!meetingPoint || !meetingPoint.lat || !meetingPoint.lng || meetingPoint.cleared) {
+    if (!meetingPoint || meetingPoint.lat == null || meetingPoint.lng == null || meetingPoint.cleared) {
       Object.values(routePolylinesRef.current).forEach(p => p.remove());
       routePolylinesRef.current = {};
+      routeCacheRef.current = {};
       setMyRouteInfo(null);
       return;
     }
 
     const { lat: destLat, lng: destLng } = meetingPoint;
+    const destKey = `${destLat},${destLng}`;
 
     // Remove polylines for members who left
     const activeMemberIds = new Set(members.map(m => m.id));
@@ -268,78 +286,22 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
       if (!activeMemberIds.has(id)) {
         routePolylinesRef.current[id].remove();
         delete routePolylinesRef.current[id];
+        delete routeCacheRef.current[id];
       }
     });
 
-    // Helper: fetch best pedestrian route via OSRM (GraphHopper foot profile as primary)
-    async function fetchRoute(fromLat, fromLng) {
-      // Primary: GraphHopper free public API — most accurate pedestrian routing
-      // Uses Dijkstra shortest path on pedestrian network (avoids walls, follows pavements)
-      const ghUrl = `https://graphhopper.com/api/1/route?point=${fromLat},${fromLng}&point=${destLat},${destLng}&profile=foot&points_encoded=false&locale=fr&key=LijBPDQGfu7Iiq80ebFCtWMuznIlApHp`;
-      try {
-        const res = await fetch(ghUrl, { signal: AbortSignal.timeout(6000) });
-        if (res.ok) {
-          const data = await res.json();
-          const path = data.paths?.[0];
-          if (path) {
-            const latLngs = path.points.coordinates.map(c => [c[1], c[0]]);
-            const distM = Math.round(path.distance);
-            const durMin = Math.max(1, Math.round(path.time / 60000));
-            return { latLngs, distM, durMin };
-          }
-        }
-      } catch (_) {}
-
-      // Fallback: OSRM foot profile with explicit shortest weighting
-      try {
-        const url = `https://router.project-osrm.org/route/v1/foot/${fromLng},${fromLat};${destLng},${destLat}?overview=full&geometries=geojson&alternatives=false&continue_straight=false`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-        if (res.ok) {
-          const data = await res.json();
-          const r = data.routes?.[0];
-          if (r) {
-            const latLngs = r.geometry.coordinates.map(c => [c[1], c[0]]);
-            const distM = Math.round(r.distance);
-            const durMin = Math.max(1, Math.round(r.duration / 60));
-            return { latLngs, distM, durMin };
-          }
-        }
-      } catch (_) {}
-
-      return null;
-    }
-
-    // Route each member who has a GPS position
-    members.forEach(async (m) => {
-      if (!m.lat || !m.lng) return;
-
-      // Avoid routing if already at destination (< 30m)
-      const dLat = m.lat - destLat, dLng = m.lng - destLng;
-      const approxMeters = Math.sqrt(dLat * dLat + dLng * dLng) * 111000;
-      if (approxMeters < 30) {
-        if (routePolylinesRef.current[m.id]) {
-          routePolylinesRef.current[m.id].remove();
-          delete routePolylinesRef.current[m.id];
-        }
-        if (m.isYou) setMyRouteInfo("🎯 Vous êtes arrivé !");
-        return;
-      }
-
-      const result = await fetchRoute(m.lat, m.lng);
-
-      let latLngs = result?.latLngs || [[m.lat, m.lng], [destLat, destLng]];
+    const draw = (m, result) => {
+      const latLngs = result?.latLngs || [[m.lat, m.lng], [destLat, destLng]];
       const distStr = result
         ? (result.distM >= 1000 ? `${(result.distM / 1000).toFixed(1)} km` : `${result.distM} m`)
         : "~";
       const durStr = result ? `${result.durMin} min` : "?";
-      const tooltipText = `🚶 ${m.isYou ? "Vous" : m.name} : ${distStr} (${durStr} à pied)`;
+      const tooltipText = `🚶 ${m.isYou ? "Vous" : escapeHtml(m.name)} : ${distStr} (${durStr} à pied)`;
 
-      if (m.isYou) {
-        setMyRouteInfo(`${distStr} • ${durStr} à pied`);
-      }
+      if (m.isYou) setMyRouteInfo(`${distStr} • ${durStr} à pied`);
 
       const style = {
-        color: m.isYou ? "#6366F1" : (m.color || "#94A3B8"),
+        color: m.isYou ? "#6366F1" : safeColor(m.color),
         weight: m.isYou ? 5 : 3,
         opacity: m.isYou ? 0.95 : 0.55,
         dashArray: m.isYou ? null : "8, 10",
@@ -359,6 +321,40 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
           })
           .addTo(map);
       }
+    };
+
+    members.forEach(async (m) => {
+      if (m.lat == null || m.lng == null) return;
+
+      // Already at the meeting point
+      if (haversineMeters(m.lat, m.lng, destLat, destLng) < 30) {
+        if (routePolylinesRef.current[m.id]) {
+          routePolylinesRef.current[m.id].remove();
+          delete routePolylinesRef.current[m.id];
+        }
+        delete routeCacheRef.current[m.id];
+        if (m.isYou) setMyRouteInfo("🎯 Vous êtes arrivé !");
+        return;
+      }
+
+      const cached = routeCacheRef.current[m.id];
+      const threshold = m.isYou ? REROUTE_SELF_M : REROUTE_OTHERS_M;
+      const stillValid = cached && cached.destKey === destKey &&
+        haversineMeters(cached.origin.lat, cached.origin.lng, m.lat, m.lng) < threshold;
+      if (stillValid) {
+        if (cached.result !== undefined && !routePolylinesRef.current[m.id]) draw(m, cached.result);
+        return;
+      }
+
+      // Mark as in flight so concurrent snapshots don't fire duplicate requests
+      const entry = { origin: { lat: m.lat, lng: m.lng }, destKey, result: undefined };
+      routeCacheRef.current[m.id] = entry;
+      const result = await fetchWalkingRoute({ lat: m.lat, lng: m.lng }, { lat: destLat, lng: destLng });
+
+      // Drop the answer if the meeting point changed or a newer request replaced this one
+      if (routeCacheRef.current[m.id] !== entry || !mapRef.current) return;
+      entry.result = result;
+      draw(m, result);
     });
   }, [members, meetingPoint]);
 
@@ -392,7 +388,7 @@ export default function MapView({ members, meetingPoint, myUid, isPickingRDV, te
       }),
       zIndexOffset: 3000,
     })
-      .bindTooltip(name ? `🎯 ${name}` : "🎯 Point choisi", {
+      .bindTooltip(name ? `🎯 ${escapeHtml(name)}` : "🎯 Point choisi", {
         permanent: true, direction: "top",
         offset: [0, -32], className: "rifqa-tooltip"
       })

@@ -1,14 +1,25 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp, query, orderBy, limit } from "firebase/firestore";
-import { getAuth, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, onAuthStateChanged } from "firebase/auth";
+import {
+  getFirestore, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
+  query, orderBy, limitToLast,
+} from "firebase/firestore";
+import {
+  getAuth, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  updateProfile, onAuthStateChanged,
+} from "firebase/auth";
 
+// The Firebase web config is NOT a secret: it ships in every browser bundle and only
+// identifies the project. Data is protected by firestore.rules (and, optionally,
+// App Check). Values can be overridden with VITE_FIREBASE_* variables to point a
+// fork or a staging build at another project.
+const env = import.meta.env;
 const firebaseConfig = {
-  apiKey: "AIzaSyBbvvPccMUEnL9kS3RTn0TFWzzcuiTyJz0",
-  authDomain: "rifka-demo.firebaseapp.com",
-  projectId: "rifka-demo",
-  storageBucket: "rifka-demo.firebasestorage.app",
-  messagingSenderId: "827234412551",
-  appId: "1:827234412551:web:edd0bb20db3e933b5fe2a2"
+  apiKey: env.VITE_FIREBASE_API_KEY || "AIzaSyBbvvPccMUEnL9kS3RTn0TFWzzcuiTyJz0",
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "rifka-demo.firebaseapp.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID || "rifka-demo",
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "rifka-demo.firebasestorage.app",
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "827234412551",
+  appId: env.VITE_FIREBASE_APP_ID || "1:827234412551:web:edd0bb20db3e933b5fe2a2",
 };
 
 const app = initializeApp(firebaseConfig);
@@ -17,7 +28,7 @@ const auth = getAuth(app);
 
 export {
   db, auth,
-  signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, onAuthStateChanged,
-  doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp,
-  query, orderBy, limit
+  signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, onAuthStateChanged,
+  doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
+  query, orderBy, limitToLast,
 };

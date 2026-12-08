@@ -1,13 +1,6 @@
 import { useState } from "react";
-import { haversineKm, bearingDeg } from "../hooks/useGeoLocation.js";
+import { haversineKm } from "../lib/geo.js";
 import GroupChat from "./GroupChat.jsx";
-
-const COLORS = ["#6366F1", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"];
-
-function distLabel(m) {
-  if (!m.lat) return { text: "Localisation en attente…", color: "var(--text-faint)" };
-  return { text: "GPS en direct", color: "var(--success)" };
-}
 
 function distBetween(you, m) {
   if (!you?.lat || !m.lat) return null;
@@ -83,8 +76,6 @@ export default function MemberSheet({
   const [open, setOpen] = useState(true);
   const [activeTab, setActiveTab] = useState("members"); // "members" | "chat"
   const [pinging, setPinging] = useState({});
-
-  const others = members.filter(m => !m.isYou);
 
   function handlePing(m) {
     setPinging(p => ({ ...p, [m.id]: true }));

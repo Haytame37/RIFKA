@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
-  db, auth, signInAnonymously, onAuthStateChanged,
+  db,
   doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
   query, orderBy, limitToLast
 } from "./config/firebase.js";
@@ -9,7 +9,8 @@ import { haversineMeters, geometricMedian } from "./lib/geo.js";
 import { isMemberOnline, isFreshEvent, shouldWritePosition, toMillis, expiryDate } from "./lib/presence.js";
 import { notify, requestNotificationPermission } from "./lib/notify.js";
 import { isNative } from "./lib/platform.js";
-import { groupStatus, GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
+import { GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
+import { useSession } from "./hooks/useSession.js";
 import { removeMember, closeGroup } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
@@ -181,8 +182,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   // Android app: explicit consent before background location starts (see LocationConsent)
   const [locationConsent, setLocationConsent] = useState(() => !isNative || hasLocationConsent());
   const geo = useGeoLocation({ enabled: locationConsent });
-  const myUid = useRef(null);
-  const [fbStatus, setFbStatus] = useState("connecting");
+  const { uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
   const [members, setMembers] = useState([]);
   const [showInvite, setShowInvite] = useState(false);
   const [regroupAlert, setRegroupAlert] = useState(null);
@@ -194,48 +194,6 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   // True once our member document exists: the security rules only let members of a
   // session read it, so listeners must wait for this.
   const [joined, setJoined] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  // sessions/{sessionId}: owner, expiry, closed, removed (undefined = still loading)
-  const [group, setGroup] = useState(undefined);
-
-  // ── Auth ────────────────────────────────────────────────────────────────────
-  // Reuse whoever is signed in (email account or guest); only create an anonymous
-  // user when nobody is. Calling signInAnonymously unconditionally replaced
-  // email-account sessions with a new anonymous user.
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      if (u) {
-        myUid.current = u.uid;
-        setFbStatus("online");
-      } else {
-        signInAnonymously(auth).catch(() => setFbStatus("error"));
-      }
-    });
-    return unsub;
-  }, []);
-
-  // ── Group document: may I (still) be here? ──────────────────────────────────
-  useEffect(() => {
-    if (fbStatus !== "online" || !sessionId) return undefined;
-    return onSnapshot(
-      doc(db, "sessions", sessionId),
-      (snap) => setGroup(snap.exists() ? snap.data() : null),
-      (err) => {
-        console.error("Group listener error:", err);
-        setGroup(null);
-      }
-    );
-  }, [fbStatus, sessionId]);
-
-  const groupState = group === undefined ? "loading" : groupStatus(group, myUid.current, now);
-  const groupOk = groupState === "ok";
-  const isOwner = !!group && group.ownerUid === myUid.current;
-
-  // Re-evaluate member freshness periodically even when no snapshot arrives
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 10_000);
-    return () => clearInterval(t);
-  }, []);
 
   // ── Browser Notifications & Unload Presence Handler ─────────────────────────
   useEffect(() => {

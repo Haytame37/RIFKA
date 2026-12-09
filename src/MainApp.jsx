@@ -11,6 +11,7 @@ import { notify, requestNotificationPermission } from "./lib/notify.js";
 import { isNative } from "./lib/platform.js";
 import { groupStatus, GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
 import { removeMember, closeGroup } from "./lib/groups.js";
+import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
 import MapView from "./components/MapView.jsx";
 import RadarView from "./components/RadarView.jsx";
@@ -538,18 +539,8 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     const { lat: avgLat, lng: avgLng } = geometricMedian(validMembers);
 
     let placeName = `📍 Point Optimal Équidistant (${validMembers.length} membre${validMembers.length > 1 ? "s" : ""})`;
-    try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${avgLat}&lon=${avgLng}&zoom=17&accept-language=fr`);
-      if (res.ok) {
-        const data = await res.json();
-        const shortName = data.display_name?.split(",").slice(0, 2).join(",");
-        if (shortName) {
-          placeName = `⚡ RDV Central Optimal (${shortName})`;
-        }
-      }
-    } catch {
-      // Reverse geocoding is cosmetic: keep the generic name
-    }
+    const shortName = await reverseGeocode(avgLat, avgLng, { zoom: 17 }); // cosmetic: null on failure
+    if (shortName) placeName = `⚡ RDV Central Optimal (${shortName})`;
 
     await handleSetMeetingPoint({
       lat: avgLat,
@@ -560,90 +551,11 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   }, [activeMembers]);
 
   const handleMapClickForRDV = useCallback(async ({ lat, lng }) => {
-    // Immediately set coordinates as placeholder
+    // Coordinates right away, then a human name: a named place within 50 m first
+    // (stadium, café, monument…), else the street from reverse geocoding.
     setTempRDVPoint({ lat, lng, name: `📍 ${lat.toFixed(5)}, ${lng.toFixed(5)}` });
-
-    try {
-      // ── STEP 1: Overpass API — finds the exact named POI at the clicked spot ──
-      // Searches within 40m for: sports fields, amenities, buildings, leisure, tourism
-      const overpassQuery = `
-        [out:json][timeout:6];
-        (
-          way["name"]["sport"](around:50,${lat},${lng});
-          way["name"]["leisure"](around:50,${lat},${lng});
-          way["name"]["amenity"](around:50,${lat},${lng});
-          way["name"]["building"](around:50,${lat},${lng});
-          way["name"]["tourism"](around:50,${lat},${lng});
-          way["name"]["historic"](around:50,${lat},${lng});
-          node["name"]["amenity"](around:50,${lat},${lng});
-          node["name"]["sport"](around:50,${lat},${lng});
-          node["name"]["leisure"](around:50,${lat},${lng});
-        );
-        out center 1;
-      `;
-
-      let bestName = null;
-
-      const ovRes = await fetch("https://overpass-api.de/api/interpreter", {
-        method: "POST",
-        body: `data=${encodeURIComponent(overpassQuery)}`,
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      });
-
-      if (ovRes.ok) {
-        const ovData = await ovRes.json();
-        if (ovData.elements?.length > 0) {
-          // Priority: sport > leisure > amenity > building > generic name
-          const sorted = ovData.elements.sort((a, b) => {
-            const priority = (el) => {
-              if (el.tags?.sport) return 0;
-              if (el.tags?.leisure) return 1;
-              if (el.tags?.amenity) return 2;
-              if (el.tags?.building) return 3;
-              return 4;
-            };
-            return priority(a) - priority(b);
-          });
-          const el = sorted[0];
-          const rawName = el.tags?.["name:fr"] || el.tags?.name;
-          if (rawName) {
-            bestName = rawName;
-          }
-        }
-      }
-
-      // ── STEP 2: Fallback — Nominatim reverse geocoding ──
-      if (!bestName) {
-        const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&namedetails=1&accept-language=fr`
-        );
-        if (nomRes.ok) {
-          const data = await nomRes.json();
-          const addr = data.address || {};
-          // Prefer named POI over street names
-          const poi = data.name
-            || addr.amenity || addr.leisure || addr.sport
-            || addr.building || addr.tourism || addr.historic
-            || addr.university || addr.school || addr.college;
-          const isRoad = data.type === "road" || data.type === "residential"
-            || data.type === "secondary" || data.category === "highway";
-
-          if (poi && !isRoad) {
-            const area = addr.suburb || addr.neighbourhood || addr.road;
-            bestName = area && !poi.includes(area) ? `${poi}, ${area}` : poi;
-          } else {
-            // Last resort: first 2 parts of display_name
-            bestName = data.display_name?.split(",").slice(0, 2).join(",") || data.display_name;
-          }
-        }
-      }
-
-      if (bestName) {
-        setTempRDVPoint({ lat, lng, name: bestName });
-      }
-    } catch {
-      // Keep the coordinate fallback already set above
-    }
+    const name = (await nearbyPlaceName(lat, lng)) || (await reverseGeocode(lat, lng));
+    if (name) setTempRDVPoint((p) => (p && p.lat === lat && p.lng === lng ? { lat, lng, name } : p));
   }, []);
 
   const you = activeMembers.find(m => m.isYou);

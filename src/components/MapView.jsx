@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { escapeHtml, safeColor } from "../lib/html.js";
 import { haversineMeters } from "../lib/geo.js";
 import { fetchWalkingRoute } from "../lib/routing.js";
+import { TILE_LAYERS } from "../lib/maps.js";
 
 // Re-route a member only when they moved this far from where their last route started.
 const REROUTE_SELF_M = 25;
@@ -49,17 +50,13 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
   useEffect(() => {
     if (mapRef.current) return;
 
-    // Tile layers. Google's raw tile URLs (mt0.google.com/vt) are not allowed outside the
-    // official Maps SDKs, so the app uses OpenStreetMap plus Esri World Imagery, both of
-    // which allow this kind of use with attribution.
-    const osm = L.tileLayer(
-      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { attribution: "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>", maxZoom: 19 }
-    );
-    const satellite = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Imagery © Esri, Maxar, Earthstar Geographics", maxZoom: 19 }
-    );
+    // Tile layers come from src/lib/maps.js (VITE_TILE_URL in production)
+    const osm = L.tileLayer(TILE_LAYERS.street.url, {
+      attribution: TILE_LAYERS.street.attribution, maxZoom: TILE_LAYERS.street.maxZoom,
+    });
+    const satellite = L.tileLayer(TILE_LAYERS.satellite.url, {
+      attribution: TILE_LAYERS.satellite.attribution, maxZoom: TILE_LAYERS.satellite.maxZoom,
+    });
 
     const map = L.map(containerRef.current, {
       center: RABAT_CENTER, zoom: 16,

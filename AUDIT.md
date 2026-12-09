@@ -26,7 +26,7 @@ Point de départ : commit `508a7eff` de `main`.
 | 4 | Identifiants de groupe : prénom + 5 caractères `Math.random()`, faciles à deviner. | Élevée | 10 caractères via Web Crypto (~51 bits), alphabet sans caractères ambigus. Format validé côté client et dans les règles. | FAIT + VÉRIFIÉ (tests) |
 | 5 | `signInAnonymously()` appelé à chaque ouverture de la carte : un utilisateur connecté par email était remplacé par un compte anonyme. | Moyenne | Connexion anonyme seulement si personne n'est connecté. | FAIT, NON VÉRIFIÉ (Firebase injoignable) |
 | 6 | La landing page promettait « position jamais stockée / jamais conservée après la session », ce qui était faux : la dernière position restait dans Firestore pour toujours. | Élevée (loi 09-08 / RGPD) | *Quitter* supprime la position. Champ `expireAt` (24 h) + politique TTL Firestore. Texte corrigé dans les 4 langues. | FAIT, NON VÉRIFIÉ (TTL à activer) |
-| 7 | Clé GraphHopper en dur dans `MapView.jsx`, donc publique (dépôt + bundle). | Moyenne | Lue depuis `VITE_GRAPHHOPPER_KEY` (`.env.local`, secret CI). | FAIT + VÉRIFIÉ (build) |
+| 7 | Clé GraphHopper en dur dans `MapView.jsx`, donc publique (dépôt + bundle). | Moyenne | Plus aucune clé de routage dans l'app : serveur OSRM configurable (`VITE_ROUTING_URL`), une clé payante passera par une fonction backend. | FAIT + VÉRIFIÉ (tests, grep) |
 | 8 | Tuiles Google chargées via `mt0.google.com/vt`, une utilisation non autorisée hors des SDK Google Maps. | Moyenne | OpenStreetMap + Esri World Imagery, avec attribution. | FAIT, NON VÉRIFIÉ (tuiles bloquées en sandbox) |
 | 9 | Pas d'en-têtes de sécurité HTTP. | Faible | `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` dans `firebase.json`, plus le cache long des assets. | FAIT, NON VÉRIFIÉ (au déploiement) |
 
@@ -73,7 +73,7 @@ Point de départ : commit `508a7eff` de `main`.
    gcloud firestore fields ttls update expireAt --collection-group=meta     --enable-ttl --project=rifka-demo
    ```
 5. **Purger les anciennes données** (créées avant le correctif, sans `expireAt`) : Firestore Console > supprimer la collection `sessions`.
-6. **GraphHopper** : régénérer la clé (l'ancienne est publique dans l'historique git), la restreindre au domaine `rifka-demo.web.app`, la mettre dans `.env.local` et dans le secret GitHub `VITE_GRAPHHOPPER_KEY`.
+6. **GraphHopper** : révoquer l'ancienne clé (publique dans l'historique git et dans le site déployé). L'app n'en utilise plus ; pour un routage payant, passer par une fonction backend.
 7. **Google Cloud Console > Credentials** : restreindre la clé API Firebase **par API** (Identity Toolkit, Token Service, Cloud Firestore), **pas par référent** : l'app Android l'utilise depuis `https://localhost` et en HTTP natif sans référent. Même logique pour GraphHopper : une clé restreinte au domaine bloquerait l'app.
 8. **Tester sur deux téléphones** : rejoindre par QR, RDV, REGROUP, ping, chat, *Quitter*.
 9. **Android** : créer la clé de signature et les 4 secrets GitHub (docs/ANDROID.md), puis faire la checklist « À tester sur un vrai téléphone ».

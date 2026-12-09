@@ -93,4 +93,4 @@ npm run android:apk    # APK debug en ligne de commande
 - **Économie de batterie des constructeurs** (Xiaomi/MIUI, Oppo, Huawei, certains Samsung) : ils peuvent tuer même un service de premier plan. Si la position s'arrête écran verrouillé : Paramètres > Batterie > RIFQA > **Aucune restriction** (et « Démarrage automatique » sur Xiaomi).
 - Le GPS haute précision en continu consomme de la batterie : c'est le prix du suivi de groupe. « Quitter » l'arrête.
 - **iOS** n'est pas encore généré (il faut un Mac et un compte Apple Developer). Le code JS est prêt : `npx cap add ios`, puis les clés `Info.plist` du README du plugin.
-- Clés restreintes par domaine (GraphHopper, clé API Firebase) : l'app parle depuis `https://localhost` ou en HTTP natif sans référent. Restreindre plutôt par API (voir AUDIT.md).
+- Clés restreintes par domaine (fournisseur de tuiles, clé API Firebase) : l'app parle depuis `https://localhost` ou en HTTP natif sans référent. Restreindre plutôt par API (voir AUDIT.md).

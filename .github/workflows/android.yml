@@ -27,7 +27,6 @@ jobs:
       contents: write # to attach the APK to a release on tags
     env:
       RIFQA_VERSION_CODE: ${{ github.run_number }}
-      VITE_GRAPHHOPPER_KEY: ${{ secrets.VITE_GRAPHHOPPER_KEY }}
     steps:
       - uses: actions/checkout@v4
 

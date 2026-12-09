@@ -5,7 +5,6 @@ name: Deploy
 #   1. Firebase console > Project settings > Service accounts > Generate new private key
 #   2. GitHub repo > Settings > Secrets and variables > Actions:
 #        secret   FIREBASE_SERVICE_ACCOUNT = <the JSON file content>
-#        secret   VITE_GRAPHHOPPER_KEY     = <optional, your GraphHopper key>
 #        variable FIREBASE_DEPLOY          = true
 
 on:
@@ -28,8 +27,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-        env:
-          VITE_GRAPHHOPPER_KEY: ${{ secrets.VITE_GRAPHHOPPER_KEY }}
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

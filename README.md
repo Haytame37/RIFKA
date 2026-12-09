@@ -79,7 +79,7 @@ In a medina, a stadium or a festival, groups split up in minutes and phone calls
 - **Live group map**: every member on an OpenStreetMap / satellite map with an accuracy circle, updated within seconds of moving.
 - **Shared meeting point (RDV)**: pick it on the map, search a place, or let RIFQA compute it.
 - **Fairest meeting point**: the *geometric median* of the group (Weiszfeld's algorithm), the spot that minimises the **total distance** everyone walks. A plain average would minimise squared distances and get pulled towards whoever is furthest away.
-- **Walking routes** for each member to the meeting point (GraphHopper foot profile, OSRM foot fallback).
+- **Walking routes** for each member to the meeting point (any OSRM-compatible foot router, no key in the app).
 - **Regroup alert**: a full-screen alarm with sound and vibration on every member's phone.
 - **Ping** a single member, who gets a sound, a vibration and a system notification.
 - **Stray detection**: a warning when someone is more than 200 m away.
@@ -95,7 +95,7 @@ In a medina, a stadium or a festival, groups split up in minutes and phone calls
 - [Capacitor 9](https://capacitorjs.com) for the Android app, with background geolocation, local notifications and native share
 - [Firebase](https://firebase.google.com): Firestore (real-time sync), Authentication (anonymous + email), Hosting
 - [Leaflet](https://leafletjs.com) with [OpenStreetMap](https://www.openstreetmap.org) and Esri World Imagery tiles
-- [GraphHopper](https://www.graphhopper.com) / [OSRM](https://project-osrm.org) for walking routes, [Nominatim](https://nominatim.org) and [Overpass](https://overpass-api.de) for place search and names
+- [OSRM](https://project-osrm.org) for walking routes, [Nominatim](https://nominatim.org) and [Overpass](https://overpass-api.de) for place search and names
 - [Framer Motion](https://www.framer.com/motion/), [Lucide](https://lucide.dev) icons
 - [Vitest](https://vitest.dev), [ESLint](https://eslint.org), [@firebase/rules-unit-testing](https://firebase.google.com/docs/rules/unit-tests), GitHub Actions
 
@@ -114,7 +114,7 @@ In a medina, a stadium or a festival, groups split up in minutes and phone calls
 git clone https://github.com/Haytame37/RIFKA.git
 cd RIFKA
 npm ci
-cp .env.example .env.local   # optional: add a GraphHopper key
+cp .env.example .env.local   # optional: tile, geocoder and routing providers
 npm run dev
 ```
 
@@ -171,7 +171,8 @@ RIFKA/
 │   │   ├── geo.js              haversine, bearing, geometric median
 │   │   ├── presence.js         heartbeat, stale members, event expiry, retention
 │   │   ├── session.js          unguessable group ids, invite-link parsing
-│   │   ├── routing.js          GraphHopper → OSRM fallback
+│   │   ├── maps.js             tiles, place search (debounced, cached), place names
+│   │   ├── routing.js          walking routes from VITE_ROUTING_URL (no key in the app)
 │   │   ├── html.js             escaping for Leaflet tooltips
 │   │   └── notify.js           notifications through the service worker
 │   └── config/             Firebase init, translations
@@ -247,7 +248,7 @@ npm run deploy        # lint + tests + build, then hosting + Firestore rules
 
 Automatic (optional): `.github/workflows/deploy.yml` deploys after CI passes on `main`. It stays off until you add the `FIREBASE_SERVICE_ACCOUNT` secret and set the repository variable `FIREBASE_DEPLOY=true` (instructions at the top of the file).
 
-**Before real traffic**: restrict the GraphHopper key to your domain, and use your own routing server or a paid plan. The public OSRM, Nominatim and Overpass servers only allow light use.
+**Before real traffic**: set `VITE_TILE_URL`, `VITE_GEOCODER_URL` and `VITE_ROUTING_URL` to providers sized for production (keys restricted in their dashboards; routing keys only behind a backend function). The public OSRM, Nominatim and Overpass servers only allow light use.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

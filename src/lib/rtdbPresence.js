@@ -63,7 +63,7 @@ export function watchPresence(sessionId, onChange) {
     if (stopped) return;
     off = mod.onValue(mod.ref(db, `presence/${sessionId}`), (snap) => onChange(snap.val() || {}),
       (err) => console.warn("Presence listener error:", err));
-  }).catch(() => {});
+  }).catch((err) => console.warn("Realtime Database unavailable:", err));
   return () => {
     stopped = true;
     off();

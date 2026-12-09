@@ -31,7 +31,7 @@ test.describe("landing page", () => {
 
   test("footer links to the legal pages", async ({ page }) => {
     await page.goto("/");
-    for (const [name, path] of [["Confidentialité", "/privacy.html"], ["Conditions", "/terms.html"], ["Supprimer mon compte", "/delete-account.html"]]) {
+    for (const [name, path] of [["Confidentialité", "/privacy.html"], ["Conditions d'utilisation", "/terms.html"], ["Supprimer mon compte", "/delete-account.html"]]) {
       await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute("href", path);
     }
   });

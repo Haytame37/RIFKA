@@ -21,8 +21,9 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "node",
-    include: ["tests/**/*.test.js"],
+    environment: "node", // component tests switch to jsdom with a file comment
+    include: ["tests/**/*.test.{js,jsx}"],
     exclude: ["tests/**/*.rules.test.js"],
+    setupFiles: ["tests/components/setup.js"],
   },
 });

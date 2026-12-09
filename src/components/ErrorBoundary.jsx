@@ -1,4 +1,5 @@
 import { Component } from "react";
+import { reportError } from "../lib/monitoring.js";
 
 /** Last-resort screen: a crash shows a way out instead of a blank page. */
 export default class ErrorBoundary extends Component {
@@ -10,6 +11,7 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error("Unhandled UI error:", error, info.componentStack);
+    reportError(error, { componentStack: info.componentStack });
   }
 
   reset = () => {

@@ -11,7 +11,7 @@ import { isNative } from "../lib/platform.js";
  * closed or the screen is locked. `enabled: false` waits (e.g. for the user's
  * consent, or while sharing is paused) without asking for any permission.
  */
-export function useGeoLocation({ enabled = true, highAccuracy = true } = {}) {
+export function useGeoLocation({ enabled = true, highAccuracy = true, retry = 0 } = {}) {
   const [geo, setGeo] = useState({ lat: null, lng: null, accuracy: null, status: "waiting" });
 
   useEffect(() => {
@@ -59,7 +59,7 @@ export function useGeoLocation({ enabled = true, highAccuracy = true } = {}) {
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [enabled, highAccuracy]);
+  }, [enabled, highAccuracy, retry]);
 
   return geo;
 }

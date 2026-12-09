@@ -275,6 +275,7 @@ export default function LandingPage({ onOpenAuth }) {
   // Screen readers and spell-checkers need the page language
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
 
   useEffect(() => {
@@ -338,7 +339,7 @@ export default function LandingPage({ onOpenAuth }) {
           <nav className="desktop-nav" style={{ display:"flex", gap:30, fontSize:14, fontWeight:500, color:"var(--lp-text-2)" }}>
             {[
               ["#features", t.navFeatures],
-              ["#tourists", "Voyages"],
+              ["#tourists", t.navTravel],
               ["#how-it-works", t.navHow],
               ["#plans", t.navPlans],
               ["#security", t.navSecurity],
@@ -420,7 +421,7 @@ export default function LandingPage({ onOpenAuth }) {
               <motion.button whileHover={{ scale:1.03 }} whileTap={{ scale:0.97 }}
                 onClick={() => openAuth("signup")}
                 style={{ display:"flex", alignItems:"center", gap:8, padding:"13px 24px", borderRadius:24, background:ACCENT, color:"#fff", fontSize:15, fontWeight:700, border:"none", cursor:"pointer", fontFamily:"inherit", boxShadow:"0 8px 26px rgba(37,99,235,0.35)" }}>
-                {t.heroStart} <ArrowRight size={16} />
+                {t.heroStart} <ArrowRight size={16} className="flip-rtl" />
               </motion.button>
               <motion.button whileHover={{ scale:1.03 }} whileTap={{ scale:0.97 }}
                 onClick={() => openAuth("signin")}
@@ -613,7 +614,7 @@ export default function LandingPage({ onOpenAuth }) {
               <motion.button whileHover={{ scale:1.03 }} whileTap={{ scale:0.97 }}
                 onClick={() => openAuth("signup")}
                 style={{ display:"flex", alignItems:"center", gap:8, padding:"13px 26px", borderRadius:22, background:ACCENT, color:"#fff", fontSize:15, fontWeight:700, border:"none", cursor:"pointer", fontFamily:"inherit", boxShadow:"0 8px 26px rgba(37,99,235,0.35)" }}>
-                {t.ctaSignup} <ArrowRight size={16} />
+                {t.ctaSignup} <ArrowRight size={16} className="flip-rtl" />
               </motion.button>
               <motion.button whileHover={{ scale:1.03 }} whileTap={{ scale:0.97 }}
                 onClick={() => openAuth("signin")}
@@ -651,9 +652,9 @@ export default function LandingPage({ onOpenAuth }) {
             ))}
           </div>
           <div style={{ display:"flex", flexWrap:"wrap", gap:16, fontSize:12 }}>
-            <a href="/privacy.html" style={{ color:"var(--lp-text-2)" }}>Confidentialité</a>
-            <a href="/terms.html" style={{ color:"var(--lp-text-2)" }}>Conditions</a>
-            <a href="/delete-account.html" style={{ color:"var(--lp-text-2)" }}>Supprimer mon compte</a>
+            <a href="/privacy.html" style={{ color:"var(--lp-text-2)" }}>{t.privacyLink}</a>
+            <a href="/terms.html" style={{ color:"var(--lp-text-2)" }}>{t.termsLink}</a>
+            <a href="/delete-account.html" style={{ color:"var(--lp-text-2)" }}>{t.deleteAccountLink}</a>
           </div>
           <p style={{ fontSize:12, color:"var(--lp-text-2)", margin:0 }}>© {new Date().getFullYear()} RIFQA COMPANIONS رفقاء</p>
         </div>

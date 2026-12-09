@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { registerServiceWorker } from "./lib/notify.js";
+import { initMonitoring } from "./lib/monitoring.js";
 // Self-hosted fonts: no render-blocking request to Google Fonts, and no visitor IP
 // sent to a third party just to draw text.
 import "@fontsource/inter/400.css";
@@ -17,6 +18,7 @@ import "@fontsource/plus-jakarta-sans/800.css";
 import "./index.css";
 
 registerServiceWorker();
+initMonitoring();
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

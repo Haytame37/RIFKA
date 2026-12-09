@@ -32,6 +32,7 @@ function Avatar({ name, color, size = 28 }) {
 
 export default function GroupChat({ myUid, onSendMessage, messages }) {
   const [text, setText] = useState("");
+  const [sendError, setSendError] = useState("");
   const [showQuick, setShowQuick] = useState(false);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
@@ -41,13 +42,24 @@ export default function GroupChat({ myUid, onSendMessage, messages }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const handleSend = useCallback((msgText) => {
+  const handleSend = useCallback(async (msgText) => {
     const t = (msgText ?? text).trim();
     if (!t) return;
-    onSendMessage(t);
+    setSendError("");
     setText("");
     setShowQuick(false);
     inputRef.current?.focus();
+    if (!navigator.onLine) {
+      // Firestore keeps it and sends it when the network is back
+      setSendError("Hors ligne : le message partira dès le retour du réseau.");
+    }
+    const ok = await onSendMessage(t);
+    if (ok === false) {
+      setText((current) => current || t); // give the text back so nothing is lost
+      setSendError("Message non envoyé. Vérifiez votre connexion et réessayez.");
+    } else if (navigator.onLine) {
+      setSendError("");
+    }
   }, [text, onSendMessage]);
 
   const handleKeyDown = (e) => {
@@ -204,6 +216,12 @@ export default function GroupChat({ myUid, onSendMessage, messages }) {
         </div>
       )}
 
+      {sendError && (
+        <div role="alert" style={{ padding: "4px 16px", fontSize: 12, color: "var(--danger)", fontWeight: 600 }}>
+          {sendError}
+        </div>
+      )}
+
       {/* ── Input bar ── */}
       <div style={{
         display: "flex", gap: 8, padding: "10px 14px 14px",
@@ -246,7 +264,7 @@ export default function GroupChat({ myUid, onSendMessage, messages }) {
             onKeyDown={handleKeyDown}
             placeholder="Message au groupe…"
             aria-label="Message au groupe"
-            maxLength={300}
+            maxLength={500}
             style={{
               flex: 1, background: "none", border: "none",
               color: "var(--text)", fontSize: 13, fontWeight: 500,

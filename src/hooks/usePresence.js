@@ -48,6 +48,13 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
     };
   }, [sessionId, uid]);
 
+  // Back online: publish right away instead of waiting for the next heartbeat
+  useEffect(() => {
+    const reconnect = () => { lastWriteRef.current = null; };
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
+  }, []);
+
   useEffect(() => {
     if (fbStatus !== "online" || !groupOk || !uid) return undefined;
     let cancelled = false;

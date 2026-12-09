@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
 import { haversineKm } from "../lib/geo.js";
 import { lastSeenLabel } from "../lib/presence.js";
-import GroupChat from "./GroupChat.jsx";
+// The chat is only downloaded the first time its tab is opened
+const GroupChat = lazy(() => import("./GroupChat.jsx"));
 
 function distBetween(you, m) {
   if (!you?.lat || !m.lat) return null;
@@ -199,6 +200,7 @@ export default function MemberSheet({
 
       {open && activeTab === "chat" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <Suspense fallback={<div style={{ padding: 20, fontSize: 13, color: "var(--text-dim)" }}>Chargement du chat…</div>}>
           <GroupChat
             sessionId={sessionId}
             myUid={myUid}
@@ -208,6 +210,7 @@ export default function MemberSheet({
             messages={messages}
             onSendMessage={onSendMessage}
           />
+          </Suspense>
         </div>
       )}
 

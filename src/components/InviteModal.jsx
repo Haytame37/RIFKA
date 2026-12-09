@@ -28,7 +28,10 @@ export default function InviteModal({ sessionId, onClose }) {
     QRCode.toDataURL(link, {
       width: 220, margin: 2,
       color: { dark: "#0A0A0F", light: "#FFFFFF" }
-    }).then(setQrUrl).catch(() => {});
+    }).then(setQrUrl).catch((err) => {
+      console.warn("QR code generation failed:", err);
+      setQrUrl("error");
+    });
   }, [link]);
 
   function copy() {
@@ -80,8 +83,10 @@ export default function InviteModal({ sessionId, onClose }) {
           marginBottom: 24, minHeight: 200,
           boxShadow: "0 8px 32px rgba(0,0,0,0.3)"
         }}>
-          {qrUrl
-            ? <img src={qrUrl} alt="QR Code" width={180} height={180} style={{ borderRadius: 8 }} />
+          {qrUrl === "error"
+            ? <div style={{ color: "#555", fontSize: 13, textAlign: "center" }}>QR code indisponible : partagez le lien ou le code ci-dessous.</div>
+            : qrUrl
+            ? <img src={qrUrl} alt="QR code d'invitation au groupe" width={180} height={180} style={{ borderRadius: 8 }} />
             : <div style={{ color: "#aaa", fontSize: 12 }}>Génération…</div>
           }
         </div>

@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { Capacitor } from "@capacitor/core";
+import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot,
   collection, getDocs, serverTimestamp, query, where, orderBy, limitToLast, arrayUnion, writeBatch,
@@ -24,6 +25,21 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+
+// App Check (website): proves requests come from this site, not from a script reusing
+// the public config. Off unless VITE_APPCHECK_SITE_KEY (reCAPTCHA v3) is set.
+// Local development: set VITE_APPCHECK_DEBUG_TOKEN and register it in the console.
+// Enforcement is a console switch for the owner; the Android app needs the Play
+// Integrity provider first (docs/native-plan.md), so do not enforce before that.
+if (env.VITE_APPCHECK_SITE_KEY && !Capacitor.isNativePlatform() && env.VITE_USE_EMULATORS !== "true") {
+  if (env.DEV && env.VITE_APPCHECK_DEBUG_TOKEN) {
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN = env.VITE_APPCHECK_DEBUG_TOKEN === "true" ? true : env.VITE_APPCHECK_DEBUG_TOKEN;
+  }
+  initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(env.VITE_APPCHECK_SITE_KEY),
+    isTokenAutoRefreshEnabled: true,
+  });
+}
 const db = getFirestore(app);
 // In the Android app, use IndexedDB persistence directly: the default getAuth() also
 // loads the popup/redirect resolver, which is useless in a WebView.

@@ -265,3 +265,8 @@ input:focus { outline: none; }
     grid-template-columns: 1fr !important;
   }
 }
+
+/* Arabic: arrows point the reading direction */
+[dir="rtl"] .flip-rtl {
+  transform: scaleX(-1);
+}

@@ -159,6 +159,11 @@ export default function App() {
     );
   }
 
+  // The group screen is not translated yet (French): keep it left-to-right
+  if (typeof document !== "undefined") {
+    document.documentElement.dir = "ltr";
+  }
+
   return (
     <Suspense fallback={<ScreenLoader />}>
       <MainApp

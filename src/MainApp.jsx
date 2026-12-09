@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import { haversineMeters, geometricMedian } from "./lib/geo.js";
 import { requestNotificationPermission } from "./lib/notify.js";
@@ -10,12 +10,14 @@ import { useChat } from "./hooks/useChat.js";
 import { useRegroup } from "./hooks/useRegroup.js";
 import { useMeetingPoint } from "./hooks/useMeetingPoint.js";
 import { useWakeLock } from "./hooks/useWakeLock.js";
+import { useOnline } from "./hooks/useOnline.js";
 import { playRegroupSiren } from "./lib/sounds.js";
 import { removeMember, closeGroup, deleteMyData } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
 import MapView from "./components/MapView.jsx";
-import RadarView from "./components/RadarView.jsx";
+// The radar is only downloaded the first time it is opened
+const RadarView = lazy(() => import("./components/RadarView.jsx"));
 import MemberSheet from "./components/MemberSheet.jsx";
 import InviteModal from "./components/InviteModal.jsx";
 import RDVPickerBar from "./components/RDVPickerBar.jsx";
@@ -138,7 +140,9 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       return !on;
     });
   }
-  const rawGeo = useGeoLocation({ enabled: locationConsent && !sharingPaused, highAccuracy: !batterySaver });
+  const [geoRetry, setGeoRetry] = useState(0);
+  const rawGeo = useGeoLocation({ enabled: locationConsent && !sharingPaused, highAccuracy: !batterySaver, retry: geoRetry });
+  const online = useOnline();
   const geo = sharingPaused
     ? { lat: null, lng: null, accuracy: null, status: "paused" }
     : locationConsent ? rawGeo : { ...rawGeo, lat: null, lng: null, status: "waiting" };
@@ -187,6 +191,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       handleSendMessage(`📍 Point de RDV fixé à "${ptName}" par ${userName}`, "system");
     } catch (e) {
       console.error("Error setting meeting point:", e);
+      setPingToast("⚠️ Point de RDV non enregistré. Vérifiez votre connexion et réessayez.");
     }
     setIsPickingRDV(false);
     setTempRDVPoint(null);
@@ -199,6 +204,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       handleSendMessage(`📍 Point de RDV retiré par ${userName}`, "system");
     } catch (e) {
       console.error("Error clearing meeting point:", e);
+      setPingToast("⚠️ Impossible de retirer le point de RDV. Réessayez.");
     }
   }
 
@@ -338,6 +344,40 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
         <LocationConsent onAccept={handleAcceptLocation} onDecline={handleExplicitLeave} />
       )}
 
+      {/* Offline: Firestore keeps writes and sends them when the network is back */}
+      {(!online || fbStatus === "error") && (
+        <div role="alert" style={{
+          position: "absolute", top: 58, left: 0, right: 0, zIndex: 770,
+          background: "#B45309", color: "#fff", padding: "8px 14px", fontSize: 12, fontWeight: 700,
+          textAlign: "center",
+        }}>
+          {fbStatus === "error"
+            ? "Connexion au serveur impossible. Vérifiez votre réseau, puis rouvrez RIFQA."
+            : "Hors ligne : votre position et vos messages partiront dès le retour du réseau. Les autres membres peuvent sembler figés."}
+        </div>
+      )}
+
+      {/* Website: location refused in the browser */}
+      {!isNative && locationConsent && geo.status === "denied" && (
+        <div role="alert" style={{
+          position: "absolute", top: 64, left: 12, right: 12, zIndex: 760,
+          background: "var(--surface)", border: "1px solid var(--danger)", borderRadius: 16,
+          padding: "12px 14px", display: "flex", alignItems: "center", gap: 10, color: "var(--text)",
+          fontSize: 13, boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        }}>
+          <span style={{ flex: 1 }}>
+            <strong>Localisation bloquée</strong> : votre groupe ne vous voit pas. Touchez le cadenas 🔒 dans la barre
+            d'adresse › Autorisations › Position › Autoriser, puis Réessayer.
+          </span>
+          <button onClick={() => setGeoRetry((n) => n + 1)} style={{
+            border: "none", borderRadius: 10, padding: "8px 12px", background: "var(--accent)",
+            color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
+          }}>
+            Réessayer
+          </button>
+        </div>
+      )}
+
       {/* Android: location refused in system settings */}
       {isNative && geo.status === "denied" && (
         <div role="alert" style={{
@@ -442,7 +482,11 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
         pointerEvents: viewMode === "radar" ? "auto" : "none",
         zIndex: viewMode === "radar" ? 1 : 0,
       }}>
-        <RadarView members={activeMembers} />
+        {viewMode === "radar" && (
+          <Suspense fallback={null}>
+            <RadarView members={activeMembers} />
+          </Suspense>
+        )}
       </div>
 
       {/* Top bar (floating) */}
@@ -523,8 +567,12 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
           sessionId={sessionId}
           meetingPoint={meetingPoint}
           myUid={myUid.current}
-          onPing={sendPing}
-          onRegroup={triggerRegroup}
+          onPing={async (targetUid) => {
+            if (!(await sendPing(targetUid))) setPingToast("⚠️ Ping non envoyé. Vérifiez votre connexion.");
+          }}
+          onRegroup={async () => {
+            if (!(await triggerRegroup())) setPingToast("⚠️ Alerte non envoyée. Vérifiez votre connexion et réessayez.");
+          }}
           onInvite={() => setShowInvite(true)}
           onSetMeetingPoint={() => setIsPickingRDV(true)}
           onComputeOptimalPoint={handleComputeOptimalBarycenter}

@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
 import { Sun, Moon, Globe } from "lucide-react";
 import RifqaLogo from "./RifqaLogo.jsx";
-import { auth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, signInAnonymously } from "../config/firebase.js";
+import {
+  auth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, signInAnonymously,
+  sendEmailVerification, sendPasswordResetEmail,
+} from "../config/firebase.js";
 import { LANGUAGES, TRANSLATIONS } from "../config/i18n.js";
 import { normalizeSessionCode, isValidSessionId, formatSessionCode } from "../lib/session.js";
 import { createGroup, assertJoinable, GroupError } from "../lib/groups.js";
@@ -50,6 +53,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
   // Screen readers and spell-checkers need the page language
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
 
   // Form fields
@@ -60,6 +64,22 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
   const [guestMode, setGuestMode] = useState(prefillSession ? "join" : "create");
   
   const [error, setError] = useState("");
+  const arrow = lang === "ar" ? "←" : "→";
+  const [info, setInfo] = useState("");
+
+  // Never says whether an account exists for this e-mail (no account enumeration)
+  async function handleForgotPassword() {
+    setError("");
+    setInfo("");
+    if (!email.trim() || !email.includes("@")) return setError(t.enterEmailFirst);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      if (err?.code === "auth/network-request-failed") return setError(authErrorMessage(err));
+      console.warn("Password reset:", err?.code);
+    }
+    setInfo(t.resetSent);
+  }
   const [loading, setLoading] = useState(false);
 
   // Handle Form Submission
@@ -125,6 +145,8 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
       return run(async () => {
         const userCred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(userCred.user, { displayName: name.trim() });
+        // Confirms the address belongs to the user (does not block joining the group)
+        sendEmailVerification(userCred.user).catch((err) => console.warn("Verification email:", err?.code));
         const sessionId = await enterGroup(userCred.user.uid, sessionCode);
         onJoin({ sessionId, userName: name.trim() });
       });
@@ -338,11 +360,13 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           {tab === "signin" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                <label htmlFor="join-emailLabel-1" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                   {t.emailLabel}
                 </label>
                 <input
+                  id="join-emailLabel-1"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => { setEmail(e.target.value); setError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
@@ -358,11 +382,13 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                <label htmlFor="join-passwordLabel-2" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                   {t.passwordLabel}
                 </label>
                 <input
+                  id="join-passwordLabel-2"
                   type="password"
+                  autoComplete={tab === "signup" ? "new-password" : "current-password"}
                   value={password}
                   onChange={(e) => { setPassword(e.target.value); setError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
@@ -374,6 +400,12 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
                     outline: "none"
                   }}
                 />
+                <button type="button" onClick={handleForgotPassword} style={{
+                  marginTop: 8, background: "none", border: "none", padding: 0, cursor: "pointer",
+                  color: "var(--lp-accent-l)", fontSize: 12, fontWeight: 600, fontFamily: "inherit",
+                }}>
+                  {t.forgotPassword}
+                </button>
               </div>
             </div>
           )}
@@ -382,10 +414,11 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           {tab === "signup" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                <label htmlFor="join-nameLabel-3" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                   {t.nameLabel}
                 </label>
                 <input
+                  id="join-nameLabel-3"
                   type="text"
                   value={name}
                   onChange={(e) => { setName(e.target.value); setError(""); }}
@@ -403,11 +436,13 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                <label htmlFor="join-emailLabel-4" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                   {t.emailLabel}
                 </label>
                 <input
+                  id="join-emailLabel-4"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => { setEmail(e.target.value); setError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
@@ -422,11 +457,13 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                <label htmlFor="join-passwordLabel-5" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                   {t.passwordLabel}
                 </label>
                 <input
+                  id="join-passwordLabel-5"
                   type="password"
+                  autoComplete={tab === "signup" ? "new-password" : "current-password"}
                   value={password}
                   onChange={(e) => { setPassword(e.target.value); setError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
@@ -446,10 +483,11 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           {tab === "guest" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div>
-                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                <label htmlFor="join-nameLabel-6" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                   {t.nameLabel}
                 </label>
                 <input
+                  id="join-nameLabel-6"
                   type="text"
                   value={name}
                   onChange={(e) => { setName(e.target.value); setError(""); }}
@@ -499,10 +537,11 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
 
                   {guestMode === "join" && (
                     <div>
-                      <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
+                      <label htmlFor="join-inviteCodeLabel-7" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "var(--lp-text-3)", textTransform: "uppercase", marginBottom: 6, letterSpacing: "0.05em" }}>
                         {t.inviteCodeLabel}
                       </label>
                       <input
+                        id="join-inviteCodeLabel-7"
                         type="text"
                         value={code}
                         onChange={(e) => { setCode(e.target.value); setError(""); }}
@@ -524,8 +563,18 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
             </div>
           )}
 
+          {info && (
+            <div role="status" style={{
+              color: "var(--lp-text)", fontSize: 13, marginTop: 14,
+              padding: "10px 14px", background: "rgba(37,99,235,0.1)",
+              borderRadius: 10, border: "1px solid rgba(37,99,235,0.25)"
+            }}>
+              {info}
+            </div>
+          )}
+
           {error && (
-            <div style={{
+            <div role="alert" style={{
               color: "#EF4444", fontSize: 13, marginTop: 14,
               padding: "10px 14px", background: "rgba(239,68,68,0.1)",
               borderRadius: 10, border: "1px solid rgba(239,68,68,0.2)"
@@ -547,13 +596,13 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
             }}
           >
             {loading ? "Veuillez patienter..." : (
-              tab === "signin" ? `${t.signin} →` : (tab === "signup" ? `${t.signup} →` : "Accéder à la carte →")
+              tab === "signin" ? `${t.signin} ${arrow}` : (tab === "signup" ? `${t.signup} ${arrow}` : `${t.openMap} ${arrow}`)
             )}
           </button>
 
           {tab !== "guest" && (
             <p style={{ textAlign: "center", marginTop: 16, fontSize: 13, color: "var(--lp-text-3)" }}>
-              Pas de compte ?{" "}
+              {t.noAccount}{" "}
               <button
                 type="button"
                 onClick={() => { setTab("guest"); setError(""); }}
@@ -562,7 +611,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
                   fontWeight: 600, cursor: "pointer", fontSize: 13, fontFamily: "inherit"
                 }}
               >
-                {t.continueGuest} →
+                {t.continueGuest} {arrow}
               </button>
             </p>
           )}
@@ -575,14 +624,14 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           🔒 {isNative ? t.guestNoticeApp : t.guestNotice}
         </p>
 
-        <nav aria-label="Informations légales" style={{
+        <nav aria-label={t.legalNav} style={{
           display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "6px 14px",
           marginTop: 12, fontSize: 12,
         }}>
-          <a href={publicPageUrl("/privacy.html")} style={legalLink}>Confidentialité</a>
-          <a href={publicPageUrl("/terms.html")} style={legalLink}>Conditions d'utilisation</a>
+          <a href={publicPageUrl("/privacy.html")} style={legalLink}>{t.privacyLink}</a>
+          <a href={publicPageUrl("/terms.html")} style={legalLink}>{t.termsLink}</a>
           <button type="button" onClick={() => setShowDelete(true)} style={{ ...legalLink, background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>
-            Supprimer mon compte
+            {t.deleteAccountLink}
           </button>
         </nav>
       </div>

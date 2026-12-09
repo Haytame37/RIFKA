@@ -25,7 +25,7 @@ export function useMeetingPoint({ sessionId, joined, uid, userName }) {
       setBy: userName,
       setByUid: uid,
       updatedAt: serverTimestamp(),
-      expireAt: expiryDate(),
+      expiresAt: expiryDate(),
     });
   }
 

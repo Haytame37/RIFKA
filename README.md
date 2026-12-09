@@ -201,11 +201,11 @@ RIFKA/
 
 ```
 sessions/{groupId}                    ownerUid, createdAt, expiresAt (24 h), closed, removed[]
-sessions/{groupId}/members/{uid}      name, color, lat, lng, accuracy, online, updatedAt, expireAt
+sessions/{groupId}/members/{uid}      name, color, lat, lng, accuracy, online, updatedAt, expiresAt
 sessions/{groupId}/meta/meetingPoint  active, lat, lng, name, setBy, setByUid
 sessions/{groupId}/meta/regroup       id, active, triggeredBy, triggeredAt
 sessions/{groupId}/meta/ping          pingId, to, from, fromUid, ts
-sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expireAt
+sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expiresAt
 ```
 
 **Sync strategy**: each phone checks its position every 2 s and writes only when it moved 10 m or more, plus a heartbeat every 15 s (battery saver: 25 m / 45 s, coarser GPS). A member with no update for 30 s (75 s in battery saver) is greyed out with "vu il y a …" and keeps their last position; after an hour they are no longer listed. Optionally (`VITE_FIREBASE_DATABASE_URL`), a Realtime Database `onDisconnect` marks a member offline the moment their connection drops. On the website, a Screen Wake Lock keeps the screen on and a notice explains that sharing stops when the phone locks; the Android app keeps sharing. Routes are recomputed only when a member moved 25 m (yourself) or 60 m (others), not on every update.
@@ -222,12 +222,13 @@ Location is sensitive data, so access is enforced on the server by [`firestore.r
 - Member names and place names are **HTML-escaped** before they reach the map.
 - Chat messages are immutable.
 
-**Data retention**: *Quitter* deletes your position immediately. Positions, messages, meeting points and alerts also carry an `expireAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
+**Data retention**: *Quitter* deletes your position immediately. Positions, messages, meeting points and alerts also carry an `expiresAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
 
 ```bash
-gcloud firestore fields ttls update expireAt --collection-group=members  --enable-ttl --project=rifka-demo
-gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --project=rifka-demo
-gcloud firestore fields ttls update expireAt --collection-group=meta     --enable-ttl --project=rifka-demo
+gcloud firestore fields ttls update expiresAt --collection-group=members  --enable-ttl --project=rifka-demo
+gcloud firestore fields ttls update expiresAt --collection-group=messages --enable-ttl --project=rifka-demo
+gcloud firestore fields ttls update expiresAt --collection-group=meta     --enable-ttl --project=rifka-demo
+gcloud firestore fields ttls update expiresAt --collection-group=sessions --enable-ttl --project=rifka-demo
 ```
 
 The Firebase web config in `src/config/firebase.js` is public by design: it identifies the project, it does not grant access.

@@ -67,7 +67,7 @@ export function useRegroup({ sessionId, joined, uid, userName, sendMessage, onTo
         triggeredBy: uid,
         triggeredByName: userName,
         triggeredAt: serverTimestamp(),
-        expireAt: expiryDate(),
+        expiresAt: expiryDate(),
       });
       sendMessage(`🚨 REGROUPEMENT URGENT demandé par ${userName} !`, "system");
       return true;
@@ -86,7 +86,7 @@ export function useRegroup({ sessionId, joined, uid, userName, sendMessage, onTo
         from: userName,
         fromUid: uid,
         ts: Date.now(),
-        expireAt: expiryDate(),
+        expiresAt: expiryDate(),
       });
       return true;
     } catch (err) {

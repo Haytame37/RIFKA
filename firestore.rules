@@ -75,7 +75,7 @@ service cloud.firestore {
     }
 
     function optionalExpiry(d) {
-      return !('expireAt' in d) || validExpiry(d.expireAt);
+      return !('expiresAt' in d) || validExpiry(d.expiresAt);
     }
 
     match /sessions/{sid} {
@@ -107,7 +107,7 @@ service cloud.firestore {
 
       match /members/{uid} {
         function validMember(d, memberUid) {
-          return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'saver', 'updatedAt', 'expireAt'])
+          return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'paused', 'saver', 'updatedAt', 'expiresAt'])
             && d.uid == memberUid
             && validName(d.name)
             && validColor(d.color)
@@ -117,6 +117,7 @@ service cloud.firestore {
             && (!('gpsLive' in d) || d.gpsLive is bool)
             && d.online is bool
             && (!('saver' in d) || d.saver is bool)
+            && (!('paused' in d) || d.paused is bool)
             && d.updatedAt == request.time
             && optionalExpiry(d);
         }
@@ -134,13 +135,13 @@ service cloud.firestore {
       match /meta/{kind} {
         function validMeta(metaKind, d) {
           return (metaKind == 'regroup'
-                    && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt', 'expireAt'])
+                    && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt', 'expiresAt'])
                     && d.id is int && d.active is bool
                     && d.triggeredBy == request.auth.uid
                     && validName(d.triggeredByName)
                     && d.triggeredAt == request.time)
             || (metaKind == 'meetingPoint'
-                    && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt', 'expireAt'])
+                    && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt', 'expiresAt'])
                     && (d.active == false
                         || (d.active == true
                             && d.lat is number && latOrNull(d.lat)
@@ -150,7 +151,7 @@ service cloud.firestore {
                             && d.setByUid == request.auth.uid
                             && d.updatedAt == request.time)))
             || (metaKind == 'ping'
-                    && d.keys().hasOnly(['pingId', 'to', 'from', 'fromUid', 'ts', 'expireAt'])
+                    && d.keys().hasOnly(['pingId', 'to', 'from', 'fromUid', 'ts', 'expiresAt'])
                     && d.pingId is int
                     && d.to is string
                     && exists(/databases/$(database)/documents/sessions/$(sid)/members/$(d.to))
@@ -172,7 +173,7 @@ service cloud.firestore {
         allow read: if isMember(sid);
         allow create: if isMember(sid)
           && groupOpenFor(sid, request.auth.uid)
-          && request.resource.data.keys().hasOnly(['text', 'uid', 'name', 'color', 'type', 'ts', 'expireAt'])
+          && request.resource.data.keys().hasOnly(['text', 'uid', 'name', 'color', 'type', 'ts', 'expiresAt'])
           && request.resource.data.uid == request.auth.uid
           && shortString(request.resource.data.text, 500)
           && validName(request.resource.data.name)
@@ -180,9 +181,10 @@ service cloud.firestore {
           && request.resource.data.type in ['user', 'system']
           && request.resource.data.ts == request.time
           && optionalExpiry(request.resource.data);
-        // Messages cannot be edited. The owner can delete them when closing the group.
+        // Messages cannot be edited. Authors delete their own ("leave and delete my
+        // data"); the owner deletes them all when closing the group.
         allow update: if false;
-        allow delete: if isOwner(sid);
+        allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner(sid));
       }
     }
   }

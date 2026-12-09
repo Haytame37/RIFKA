@@ -26,6 +26,8 @@ export async function joinAsGuest(page, name, { invite } = {}) {
   await page.getByRole("button", { name: /Continuer en mode invité/ }).click();
   await page.getByPlaceholder("Ex: Haytame").fill(name);
   await page.getByRole("button", { name: /Accéder à la carte/ }).click();
+  // Consent screen before any location is shared
+  await page.getByRole("button", { name: "J'accepte et je partage ma position" }).click();
   await expect(page.getByText(/\d+ en direct/)).toBeVisible({ timeout: 20_000 });
 }
 

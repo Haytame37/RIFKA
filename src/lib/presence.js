@@ -97,6 +97,6 @@ export function shouldWritePosition({
 }) {
   if (!last) return true;
   if (now - last.at >= heartbeatMs) return true;
-  if (next.lat == null || last.lat == null) return next.lat !== last.lat;
+  if (next.lat == null || last.lat == null) return next.lat !== last.lat; // GPS appeared, or sharing paused
   return distanceFn(last.lat, last.lng, next.lat, next.lng) >= minMoveMeters;
 }

@@ -106,7 +106,7 @@ async function reportInBackground(loc) {
       gpsLive: true,
       online: true,
       saver: mode === "saver",
-      expireAt: expiryDate(now),
+      expiresAt: expiryDate(now),
     }, "updatedAt");
 
     // Piggy-back on the heartbeat to check the group's alerts (≤ 15 s latency)

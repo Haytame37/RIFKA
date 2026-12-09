@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { db, doc, deleteDoc } from "./config/firebase.js";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import { haversineMeters, geometricMedian } from "./lib/geo.js";
 import { requestNotificationPermission } from "./lib/notify.js";
@@ -12,7 +11,7 @@ import { useRegroup } from "./hooks/useRegroup.js";
 import { useMeetingPoint } from "./hooks/useMeetingPoint.js";
 import { useWakeLock } from "./hooks/useWakeLock.js";
 import { playRegroupSiren } from "./lib/sounds.js";
-import { removeMember, closeGroup } from "./lib/groups.js";
+import { removeMember, closeGroup, deleteMyData } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
 import MapView from "./components/MapView.jsx";
@@ -125,7 +124,10 @@ function RegroupModal({ alertData, members, onAcceptRegroup, onDismiss }) {
 export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const userName = (rawUserName || "").trim().slice(0, MAX_NAME_LENGTH) || "Membre";
   // Android app: explicit consent before background location starts (see LocationConsent)
-  const [locationConsent, setLocationConsent] = useState(() => !isNative || hasLocationConsent());
+  // Explicit consent before any location is shared (website and app)
+  const [locationConsent, setLocationConsent] = useState(hasLocationConsent);
+  // "Pause sharing": GPS off, my position removed from the group until I resume
+  const [sharingPaused, setSharingPaused] = useState(false);
   // Battery saver: fewer writes, coarser GPS (remembered on this device)
   const [batterySaver, setBatterySaver] = useState(() => {
     try { return localStorage.getItem("rifqa-battery-saver") === "1"; } catch { return false; }
@@ -136,7 +138,10 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       return !on;
     });
   }
-  const geo = useGeoLocation({ enabled: locationConsent, highAccuracy: !batterySaver });
+  const rawGeo = useGeoLocation({ enabled: locationConsent && !sharingPaused, highAccuracy: !batterySaver });
+  const geo = sharingPaused
+    ? { lat: null, lng: null, accuracy: null, status: "paused" }
+    : locationConsent ? rawGeo : { ...rawGeo, lat: null, lng: null, status: "waiting" };
   const { uid, uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
   const [showInvite, setShowInvite] = useState(false);
   const [pingToast, setPingToast] = useState(null);
@@ -154,11 +159,6 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     setShowScreenNotice(false);
     try { sessionStorage.setItem("rifqa-screen-notice", "hidden"); } catch { /* shown again next time */ }
   }
-
-  // Android asks for notification permission right after the location consent instead
-  useEffect(() => {
-    if (!isNative) requestNotificationPermission();
-  }, []);
 
   const { visibleMembers, liveMembers, you, joined, myColor } = usePresence({
     sessionId, uid, fbStatus, groupOk, userName, geo, now, mode: batterySaver ? "saver" : "normal",
@@ -253,9 +253,25 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
 
   // Leaving deletes my position: the privacy promise is "removed when you leave".
   // (Closing the tab only marks me offline, so a reload can resume the session.)
-  const handleExplicitLeave = () => {
-    if (myUid.current && sessionId) {
-      deleteDoc(doc(db, "sessions", sessionId, "members", myUid.current)).catch(() => {});
+  // "Quitter": stop sharing and delete my data from the group (my position and my
+  // messages). If the network is down, leave anyway: the 24 h TTL erases the rest.
+  const [leaving, setLeaving] = useState(false);
+  const handleExplicitLeave = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    const uidNow = myUid.current;
+    if (uidNow && sessionId) {
+      try {
+        await Promise.race([
+          deleteMyData(sessionId, uidNow),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 8000)),
+        ]);
+      } catch (err) {
+        console.warn("Could not delete my data now:", err);
+        try {
+          sessionStorage.setItem("rifqa-leave-notice", "Vos données n'ont pas pu être supprimées maintenant (hors ligne) : elles seront effacées automatiquement sous 24 h.");
+        } catch { /* nothing more we can do */ }
+      }
     }
     onLeave();
   };
@@ -284,7 +300,9 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
 
   async function handleAcceptLocation() {
     saveLocationConsent();
-    await requestNotificationPermission(); // Android 13+: needed for the sharing notification
+    // Asked here, right after a tap (browsers ignore prompts without a user gesture).
+    // Android 13+ also needs it for the permanent "sharing" notification.
+    await requestNotificationPermission();
     setLocationConsent(true); // starts the watcher, which asks for the location permission
   }
 
@@ -498,6 +516,9 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
           onToggleBatterySaver={toggleBatterySaver}
           you={you}
           geoStatus={geo.status}
+          sharingPaused={sharingPaused}
+          onToggleSharing={() => setSharingPaused((p) => !p)}
+          leaving={leaving}
           geoAccuracy={geo.accuracy}
           sessionId={sessionId}
           meetingPoint={meetingPoint}

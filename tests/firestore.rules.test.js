@@ -5,7 +5,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   addDoc, arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs,
-  serverTimestamp, setDoc, updateDoc,
+  query, serverTimestamp, setDoc, updateDoc, where,
 } from "firebase/firestore";
 
 // Run with `npm run test:rules` (starts the Firestore emulator). Never touches real data.
@@ -153,11 +153,17 @@ describe("joining (member documents)", () => {
     await assertFails(setDoc(ref, member("sara", { updatedAt: new Date(0) })));
   });
 
+  it("accepts paused sharing and battery saver flags, typed as booleans", async () => {
+    const ref = memberRef(as("sara"), SID, "sara");
+    await assertSucceeds(setDoc(ref, member("sara", { lat: null, lng: null, paused: true, saver: true })));
+    await assertFails(setDoc(ref, member("sara", { paused: "yes" })));
+  });
+
   it("accepts a member without GPS yet, and a 24 h expiry but not one of weeks", async () => {
     const ref = memberRef(as("sara"), SID, "sara");
     await assertSucceeds(setDoc(ref, member("sara", { lat: null, lng: null })));
-    await assertSucceeds(setDoc(ref, member("sara", { expireAt: new Date(Date.now() + 24 * HOUR) })));
-    await assertFails(setDoc(ref, member("sara", { expireAt: new Date(Date.now() + 30 * 24 * HOUR) })));
+    await assertSucceeds(setDoc(ref, member("sara", { expiresAt: new Date(Date.now() + 24 * HOUR) })));
+    await assertFails(setDoc(ref, member("sara", { expiresAt: new Date(Date.now() + 30 * 24 * HOUR) })));
   });
 
   it("rejects malformed group ids (path injection)", async () => {
@@ -220,12 +226,24 @@ describe("chat", () => {
     await assertFails(addDoc(col, msg("alice", { ts: new Date(0) })));
   });
 
-  it("messages cannot be edited; only the owner can delete other people's", async () => {
+  it("messages cannot be edited; authors delete their own, the owner deletes any", async () => {
     await setDoc(memberRef(as("sara"), SID, "sara"), member("sara"));
-    const ref = await addDoc(collection(as("sara"), "sessions", SID, "messages"), msg("sara"));
-    await assertFails(updateDoc(doc(as("sara"), ref.path), { text: "edited" }));
-    await assertFails(deleteDoc(doc(as("mallory"), ref.path)));
-    await assertSucceeds(deleteDoc(doc(as("alice"), ref.path))); // owner closing the group
+    await setDoc(memberRef(as("omar"), SID, "omar"), member("omar"));
+    const col = collection(as("sara"), "sessions", SID, "messages");
+    const first = await addDoc(col, msg("sara"));
+    const second = await addDoc(col, msg("sara"));
+    await assertFails(updateDoc(doc(as("sara"), first.path), { text: "edited" }));
+    await assertFails(deleteDoc(doc(as("omar"), first.path)));      // another member
+    await assertFails(deleteDoc(doc(as("mallory"), first.path)));   // an outsider
+    await assertSucceeds(deleteDoc(doc(as("sara"), first.path)));   // "leave and delete my data"
+    await assertSucceeds(deleteDoc(doc(as("alice"), second.path))); // owner closing the group
+  });
+
+  it("a member can find their own messages to delete them", async () => {
+    await setDoc(memberRef(as("sara"), SID, "sara"), member("sara"));
+    await addDoc(collection(as("sara"), "sessions", SID, "messages"), msg("sara"));
+    const q = query(collection(as("sara"), "sessions", SID, "messages"), where("uid", "==", "sara"));
+    await assertSucceeds(getDocs(q));
   });
 
   it("no posting once the group is closed", async () => {

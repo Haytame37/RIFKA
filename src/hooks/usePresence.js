@@ -69,9 +69,10 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
         accuracy: g.accuracy ?? null,
         gpsLive: g.status === "live",
         online: true,
+        paused: g.status === "paused",
         saver: mode === "saver",
         updatedAt: serverTimestamp(),
-        expireAt: expiryDate(t),
+        expiresAt: expiryDate(t),
       }, { merge: true })
         .then(() => { if (!cancelled) setJoined(true); })
         .catch((err) => {

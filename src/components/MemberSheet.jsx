@@ -75,6 +75,7 @@ export default function MemberSheet({
   messages = [], onSendMessage, userName, userColor,
   isOwner = false, onRemoveMember, onCloseGroup,
   now = Date.now(), batterySaver = false, onToggleBatterySaver,
+  sharingPaused = false, onToggleSharing, leaving = false,
 }) {
   const liveCount = members.filter((m) => m.status !== "stale" && m.status !== "offline").length;
   const [open, setOpen] = useState(true);
@@ -218,7 +219,14 @@ export default function MemberSheet({
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>} label="+ RDV" onClick={onSetMeetingPoint} accent />
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>} label="RDV Central" onClick={onComputeOptimalPoint} accent />
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>} label="REGROUP" onClick={onRegroup} danger />
-            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>} label="Quitter" onClick={onLeave} />
+            {onToggleSharing && (
+              <ActionBtn
+                icon={<span aria-hidden="true" style={{ fontSize: 13 }}>{sharingPaused ? "▶" : "⏸"}</span>}
+                label={sharingPaused ? "Reprendre le partage" : "Mettre en pause le partage"}
+                onClick={onToggleSharing}
+              />
+            )}
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>} label={leaving ? "Suppression…" : "Quitter et effacer mes données"} onClick={onLeave} />
             {isOwner && onCloseGroup && (
               <ActionBtn
                 icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>}
@@ -323,6 +331,7 @@ export default function MemberSheet({
                         ? (geoStatus === "live" ? `GPS en direct · ±${geoAccuracy}m` : geoStatus === "paused" ? "Partage en pause" : "Obtention GPS…")
                         : away
                           ? `${m.status === "offline" ? "Hors ligne" : "Pas de signal"} · vu ${lastSeenLabel(m.lastSeen, now)}${dist ? ` · dernière position à ${dist}` : ""}`
+                          : m.paused ? "Partage en pause"
                           : (dist ? `À ${dist}` : "Position en attente…")}
                     </div>
                   </div>

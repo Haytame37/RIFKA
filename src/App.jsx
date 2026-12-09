@@ -72,6 +72,19 @@ export default function App() {
     };
   }, []);
 
+  // Message left by MainApp when "leave and delete my data" could not finish
+  const [leaveNotice, setLeaveNotice] = useState("");
+  useEffect(() => {
+    if (session) return;
+    try {
+      const notice = sessionStorage.getItem("rifqa-leave-notice");
+      if (notice) {
+        setLeaveNotice(notice);
+        sessionStorage.removeItem("rifqa-leave-notice");
+      }
+    } catch { /* storage unavailable */ }
+  }, [session]);
+
   // Sync saved theme globally at app start
   useEffect(() => {
     const savedTheme = localStorage.getItem("rifqa-theme") || "light";
@@ -109,10 +122,24 @@ export default function App() {
     setAuthView("login");
   }
 
+  const noticeBanner = leaveNotice && (
+    <div role="status" style={{
+      position: "fixed", top: 12, left: 12, right: 12, zIndex: 10001, maxWidth: 520, margin: "0 auto",
+      background: "#1E293B", color: "#F8FAFC", borderRadius: 14, padding: "12px 14px",
+      display: "flex", gap: 10, alignItems: "center", fontSize: 13, boxShadow: "0 10px 30px rgba(0,0,0,0.35)",
+    }}>
+      <span style={{ flex: 1 }}>{leaveNotice}</span>
+      <button onClick={() => setLeaveNotice("")} aria-label="Fermer" style={{
+        background: "transparent", border: "none", color: "#F8FAFC", fontSize: 16, cursor: "pointer",
+      }}>✕</button>
+    </div>
+  );
+
   if (!session) {
     if (authView === "login") {
       return (
         <Suspense fallback={<ScreenLoader />}>
+          {noticeBanner}
           <JoinScreen
             key={urlSession}
             onJoin={handleJoin}
@@ -124,7 +151,12 @@ export default function App() {
         </Suspense>
       );
     }
-    return <LandingPage onOpenAuth={handleOpenAuth} />;
+    return (
+      <>
+        {noticeBanner}
+        <LandingPage onOpenAuth={handleOpenAuth} />
+      </>
+    );
   }
 
   return (

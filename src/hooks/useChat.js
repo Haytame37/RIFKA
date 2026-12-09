@@ -32,7 +32,7 @@ export function useChat({ sessionId, joined, uid, userName, color }) {
       await addDoc(collection(db, "sessions", sessionId, "messages"), {
         text, uid, name: userName, color, type,
         ts: serverTimestamp(),
-        expireAt: expiryDate(),
+        expiresAt: expiryDate(),
       });
       return true;
     } catch (err) {

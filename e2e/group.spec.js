@@ -86,7 +86,7 @@ test.describe("@emulator a group of friends", () => {
     const dismiss = yassine.page.getByRole("button", { name: /Fermer l'alerte/ });
     if (await dismiss.isVisible()) await dismiss.click(); // the regroup is < 2 min old, so it may ring
     await yassine.page.getByRole("button", { name: /Membres/ }).click();
-    await yassine.page.getByRole("button", { name: "Quitter" }).click();
+    await yassine.page.getByRole("button", { name: /Quitter et effacer mes données/ }).click();
     await expect(amine.page.getByText("2 en direct")).toBeVisible();
     await yassine.context.close();
   });
@@ -116,12 +116,22 @@ test.describe("@emulator a group of friends", () => {
     await karim.context.close();
   });
 
-  test("Quitter removes Sara from everyone's map", async () => {
+  test("pausing sharing hides my position from the group until I resume", async () => {
+    await amine.page.getByRole("button", { name: /Mettre en pause le partage/ }).click();
+    await expect(sara.page.getByText("Partage en pause")).toBeVisible();
+    await amine.page.getByRole("button", { name: /Reprendre le partage/ }).click();
+    await expect(sara.page.getByText("Partage en pause")).toHaveCount(0, { timeout: 20_000 });
+  });
+
+  test("'Quitter et effacer mes données' removes Sara and her messages", async () => {
     await sara.page.getByRole("button", { name: /Membres/ }).click();
-    await sara.page.getByRole("button", { name: "Quitter" }).click();
+    await sara.page.getByRole("button", { name: /Quitter et effacer mes données/ }).click();
     await expect(sara.page.getByRole("heading", { level: 1 })).toBeVisible(); // back on the landing page
     await expect(amine.page.getByText("1 en direct")).toBeVisible({ timeout: 20_000 });
     expect(await sara.page.evaluate(() => localStorage.getItem("rifqa-session-v2"))).toBeNull();
+    // "effacer mes données": Sara's own messages are gone from Amine's chat too
+    await openChat(amine.page);
+    await expect(amine.page.getByText(/demandé par Sara/)).toHaveCount(0);
   });
 
   test("no JavaScript errors on either phone", async () => {

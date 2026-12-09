@@ -1,4 +1,9 @@
 <!doctype html>
+<!--
+  DRAFT for the owner's review with legal advice (Moroccan law 09-08, GDPR for EU users).
+  It describes what the code does as of the date below. Fill in the contact e-mail
+  before publishing, and keep it in sync with the code.
+-->
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
@@ -30,16 +35,20 @@
     <tr><th>Donnée</th><th>Pourquoi</th><th>Durée de conservation</th></tr>
     <tr><td><strong>Position GPS</strong> (latitude, longitude, précision)</td><td>L'afficher aux membres de votre groupe, calculer distances, itinéraires et point de rendez-vous.</td><td>Supprimée quand vous quittez le groupe ; sinon effacée 24 h après la dernière mise à jour.</td></tr>
     <tr><td><strong>Prénom ou pseudo</strong>, couleur d'avatar</td><td>Vous identifier auprès de votre groupe.</td><td>Comme la position.</td></tr>
-    <tr><td><strong>Messages du chat</strong>, point de RDV, alertes</td><td>Communication au sein du groupe.</td><td>Effacés 24 h après leur envoi.</td></tr>
+    <tr><td><strong>Messages du chat</strong>, point de RDV, alertes</td><td>Communication au sein du groupe.</td><td>Vos messages sont supprimés quand vous quittez le groupe ; tout est effacé 24 h après l'envoi, ou dès que le créateur ferme le groupe.</td></tr>
+    <tr><td>Statut de connexion (en ligne / hors ligne)</td><td>Montrer au groupe si vous êtes joignable.</td><td>Remplacé à chaque connexion.</td></tr>
     <tr><td><strong>Email et mot de passe</strong> (uniquement si vous créez un compte)</td><td>Vous connecter. Le mot de passe est géré par Firebase Authentication et ne nous est jamais visible.</td><td>Jusqu'à la suppression du compte.</td></tr>
     <tr><td>Identifiant technique anonyme</td><td>Lier vos données à votre appareil et appliquer les règles d'accès.</td><td>Tant que l'application garde la session.</td></tr>
   </table>
   <p>RIFQA ne collecte ni contacts, ni photos, ni données de santé, ni historique de déplacements : seule la <strong>dernière</strong> position est conservée.</p>
 
   <h2>3. Localisation en arrière-plan (application Android)</h2>
-  <p>Quand vous êtes dans un groupe, l'application Android continue de partager votre position <strong>même lorsqu'elle est fermée ou que l'écran est verrouillé</strong>, afin que votre groupe vous voie et que vous receviez les alertes de regroupement. Une notification permanente l'indique pendant toute la durée du partage. Ce partage s'arrête dès que vous touchez <strong>« Quitter »</strong>. Vous pouvez aussi retirer l'autorisation de localisation dans les paramètres d'Android à tout moment.</p>
+  <p>Quand vous êtes dans un groupe, l'application Android continue de partager votre position <strong>même lorsqu'elle est fermée ou que l'écran est verrouillé</strong>, afin que votre groupe vous voie et que vous receviez les alertes de regroupement. Une notification permanente l'indique pendant toute la durée du partage. Ce partage s'arrête dès que vous mettez le partage en pause ou touchez <strong>« Quitter et effacer mes données »</strong>. Vous pouvez aussi retirer l'autorisation de localisation dans les paramètres d'Android à tout moment.</p>
 
-  <h2>4. Qui voit vos données</h2>
+  <h2>4. Votre accord et vos choix</h2>
+  <p>Avant tout partage, RIFQA vous explique ce qui est partagé et vous demande votre accord. Ensuite, vous pouvez à tout moment <strong>mettre le partage en pause</strong> (votre position disparaît pour le groupe) ou <strong>quitter le groupe et effacer vos données</strong> (votre position et vos messages sont supprimés). Le créateur d'un groupe peut retirer un membre ou fermer le groupe, ce qui supprime toutes ses données.</p>
+
+  <h2>5. Qui voit vos données</h2>
   <ul>
     <li><strong>Les membres de votre groupe</strong> : uniquement ceux qui ont le lien ou le code d'invitation. Ne partagez ce lien qu'avec des personnes de confiance.</li>
     <li><strong>Google Firebase</strong> (hébergement, base de données, authentification) agit comme sous-traitant. Les données peuvent être stockées sur des serveurs situés hors du Maroc.</li>
@@ -47,21 +56,21 @@
   </ul>
   <p>Aucune donnée n'est vendue, louée ni utilisée à des fins publicitaires.</p>
 
-  <h2>5. Sécurité</h2>
+  <h2>6. Sécurité</h2>
   <p>Les échanges sont chiffrés (HTTPS/TLS). Des règles de sécurité côté serveur empêchent toute personne extérieure à un groupe de lire ses positions ou ses messages, et chacun ne peut modifier que ses propres données.</p>
 
-  <h2>6. Vos droits</h2>
+  <h2>7. Vos droits</h2>
   <p>Conformément à la loi marocaine n° 09-08 relative à la protection des personnes physiques à l'égard du traitement des données à caractère personnel (et, pour les personnes situées dans l'Union européenne, au RGPD), vous disposez d'un droit d'accès, de rectification, d'opposition et de suppression.</p>
   <ul>
-    <li><strong>Supprimer votre position</strong> : touchez « Quitter » dans le groupe.</li>
+    <li><strong>Supprimer votre position et vos messages</strong> : touchez « Quitter et effacer mes données » dans le groupe.</li>
     <li><strong>Supprimer votre compte</strong> : <a href="/delete-account.html">page de suppression de compte</a>.</li>
     <li>Pour toute autre demande : écrivez à l'adresse de contact ci-dessus. Vous pouvez aussi saisir la CNDP (<a href="https://www.cndp.ma">www.cndp.ma</a>).</li>
   </ul>
 
-  <h2>7. Enfants</h2>
+  <h2>8. Enfants</h2>
   <p>RIFQA n'est pas destinée aux enfants de moins de 13 ans. Un mineur doit utiliser l'application avec l'accord d'un parent ou tuteur.</p>
 
-  <h2>8. Modifications</h2>
+  <h2>9. Modifications</h2>
   <p>Toute modification de cette politique sera publiée sur cette page avec sa date de mise à jour.</p>
 
   <footer><a href="/">← Retour à RIFQA</a> · <a href="/terms.html">Conditions d'utilisation</a></footer>

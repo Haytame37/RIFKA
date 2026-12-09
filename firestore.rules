@@ -2,12 +2,17 @@ rules_version = '2';
 
 // RIFQA security model
 // --------------------
+// * Everything is denied unless a rule below allows it.
 // * Every user is signed in (email account or anonymous guest).
-// * A group ("session") is joined by knowing its id: an invite link or QR code.
-//   Ids carry ~51 bits of randomness (src/lib/session.js), so they cannot be guessed.
-// * Only members of a session (users who have a members/{uid} document in it) can read
-//   its positions, chat and alerts. Nobody can list sessions or query across them.
-// * Each user can only write their own member document, and every write is validated.
+// * A group is the document sessions/{sid}: ownerUid, createdAt, expiresAt (24 h),
+//   closed, removed[]. Its id has 10 random characters (src/lib/session.js), so it
+//   cannot be guessed; the invite link or QR code is the key.
+// * Joining = writing your own members/{uid} document, allowed only while the group
+//   is open (exists, not closed, not expired) and you were not removed from it.
+// * Only members can read a group's positions, chat and alerts. Nobody can list
+//   groups or query across them.
+// * Each user writes only their own data, and every write is validated.
+// * The owner can remove a member, and close the group (deleting all its data).
 // Tested in tests/firestore.rules.test.js against the Firestore emulator.
 
 service cloud.firestore {
@@ -17,9 +22,26 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function groupPath(sid) {
+      return /databases/$(database)/documents/sessions/$(sid);
+    }
+
     function isMember(sid) {
       return signedIn() &&
         exists(/databases/$(database)/documents/sessions/$(sid)/members/$(request.auth.uid));
+    }
+
+    function isOwner(sid) {
+      return signedIn() && exists(groupPath(sid)) && get(groupPath(sid)).data.ownerUid == request.auth.uid;
+    }
+
+    // Open = exists, not closed, not expired, and the caller was not removed.
+    function groupOpenFor(sid, uid) {
+      let g = get(groupPath(sid)).data;
+      return exists(groupPath(sid))
+        && g.closed == false
+        && request.time < g.expiresAt
+        && !(uid in g.removed);
     }
 
     function validSessionId(sid) {
@@ -28,6 +50,10 @@ service cloud.firestore {
 
     function shortString(v, maxLen) {
       return v is string && v.size() > 0 && v.size() <= maxLen;
+    }
+
+    function validName(v) {
+      return shortString(v, 30);
     }
 
     function validColor(v) {
@@ -48,15 +74,42 @@ service cloud.firestore {
       return v is timestamp && v <= request.time + duration.value(48, 'h');
     }
 
+    function optionalExpiry(d) {
+      return !('expireAt' in d) || validExpiry(d.expireAt);
+    }
+
     match /sessions/{sid} {
-      // The parent document is never used.
-      allow read, write: if false;
+      // Any signed-in user may read ONE group document (needed to check an invite
+      // code before joining); listing groups is impossible.
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && validSessionId(sid)
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt', 'expiresAt', 'closed', 'removed'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(25, 'h')
+        && request.resource.data.closed == false
+        && request.resource.data.removed == [];
+
+      // The owner can only add removed members and close the group.
+      allow update: if isOwner(sid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removed', 'closed'])
+        && request.resource.data.removed is list
+        && request.resource.data.removed.hasAll(resource.data.removed)
+        && request.resource.data.closed is bool
+        && (resource.data.closed == false || request.resource.data.closed == true);
+
+      allow delete: if false; // removed by the TTL policy on expiresAt
 
       match /members/{uid} {
-        function validMember(d, ownerUid) {
+        function validMember(d, memberUid) {
           return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'updatedAt', 'expireAt'])
-            && d.uid == ownerUid
-            && shortString(d.name, 40)
+            && d.uid == memberUid
+            && validName(d.name)
             && validColor(d.color)
             && latOrNull(d.lat)
             && lngOrNull(d.lng)
@@ -64,7 +117,7 @@ service cloud.firestore {
             && (!('gpsLive' in d) || d.gpsLive is bool)
             && d.online is bool
             && d.updatedAt == request.time
-            && (!('expireAt' in d) || validExpiry(d.expireAt));
+            && optionalExpiry(d);
         }
 
         allow get: if signedIn() && (request.auth.uid == uid || isMember(sid));
@@ -72,8 +125,9 @@ service cloud.firestore {
         allow create, update: if signedIn()
           && request.auth.uid == uid
           && validSessionId(sid)
+          && groupOpenFor(sid, uid)
           && validMember(request.resource.data, uid);
-        allow delete: if signedIn() && request.auth.uid == uid;
+        allow delete: if signedIn() && (request.auth.uid == uid || isOwner(sid));
       }
 
       match /meta/{kind} {
@@ -82,7 +136,7 @@ service cloud.firestore {
                     && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt', 'expireAt'])
                     && d.id is int && d.active is bool
                     && d.triggeredBy == request.auth.uid
-                    && shortString(d.triggeredByName, 40)
+                    && validName(d.triggeredByName)
                     && d.triggeredAt == request.time)
             || (metaKind == 'meetingPoint'
                     && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt', 'expireAt'])
@@ -91,38 +145,43 @@ service cloud.firestore {
                             && d.lat is number && latOrNull(d.lat)
                             && d.lng is number && lngOrNull(d.lng)
                             && shortString(d.name, 200)
-                            && shortString(d.setBy, 40)
+                            && validName(d.setBy)
                             && d.setByUid == request.auth.uid
                             && d.updatedAt == request.time)))
             || (metaKind == 'ping'
-                    && d.keys().hasOnly(['pingId', 'to', 'from', 'ts', 'expireAt'])
+                    && d.keys().hasOnly(['pingId', 'to', 'from', 'fromUid', 'ts', 'expireAt'])
                     && d.pingId is int
                     && d.to is string
                     && exists(/databases/$(database)/documents/sessions/$(sid)/members/$(d.to))
-                    && shortString(d.from, 40)
+                    && validName(d.from)
+                    && d.fromUid == request.auth.uid
                     && d.ts is int);
         }
 
         allow read: if isMember(sid);
-        allow write: if isMember(sid)
+        allow create, update: if isMember(sid)
+          && groupOpenFor(sid, request.auth.uid)
           && kind in ['regroup', 'meetingPoint', 'ping']
           && validMeta(kind, request.resource.data)
-          && (!('expireAt' in request.resource.data) || validExpiry(request.resource.data.expireAt));
+          && optionalExpiry(request.resource.data);
+        allow delete: if isOwner(sid);
       }
 
       match /messages/{messageId} {
         allow read: if isMember(sid);
         allow create: if isMember(sid)
+          && groupOpenFor(sid, request.auth.uid)
           && request.resource.data.keys().hasOnly(['text', 'uid', 'name', 'color', 'type', 'ts', 'expireAt'])
           && request.resource.data.uid == request.auth.uid
           && shortString(request.resource.data.text, 500)
-          && shortString(request.resource.data.name, 40)
+          && validName(request.resource.data.name)
           && validColor(request.resource.data.color)
           && request.resource.data.type in ['user', 'system']
           && request.resource.data.ts == request.time
-          && (!('expireAt' in request.resource.data) || validExpiry(request.resource.data.expireAt));
-        // Messages are immutable.
-        allow update, delete: if false;
+          && optionalExpiry(request.resource.data);
+        // Messages cannot be edited. The owner can delete them when closing the group.
+        allow update: if false;
+        allow delete: if isOwner(sid);
       }
     }
   }

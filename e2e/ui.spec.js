@@ -48,10 +48,10 @@ test.describe("landing page", () => {
 
 test.describe("joining a group", () => {
   test("an invite link pre-fills the group", async ({ page }) => {
-    await page.goto("/?s=dc-10-abcdefghjk");
+    await page.goto("/?s=k7m2q9xw4c");
     await page.getByRole("button", { name: "Connexion" }).first().click();
     await expect(page.getByText("Vous avez été invité")).toBeVisible();
-    await expect(page.getByText("DC-10-ABCDEFGHJK")).toBeVisible();
+    await expect(page.getByText("K7M2-Q9XW-4C")).toBeVisible();
   });
 
   test("a malformed invite link is ignored", async ({ page }) => {

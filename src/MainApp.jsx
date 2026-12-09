@@ -9,6 +9,8 @@ import { haversineMeters, geometricMedian } from "./lib/geo.js";
 import { isMemberOnline, isFreshEvent, shouldWritePosition, toMillis, expiryDate } from "./lib/presence.js";
 import { notify, requestNotificationPermission } from "./lib/notify.js";
 import { isNative } from "./lib/platform.js";
+import { groupStatus, GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
+import { removeMember, closeGroup } from "./lib/groups.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
 import MapView from "./components/MapView.jsx";
 import RadarView from "./components/RadarView.jsx";
@@ -23,7 +25,7 @@ const MEMBER_COLORS = [
   "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"
 ];
 
-const MAX_NAME_LENGTH = 40;
+const MAX_NAME_LENGTH = 30; // also enforced by firestore.rules
 const STRAY_DISTANCE_M = 200;
 
 function playPingSound() {
@@ -192,6 +194,8 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   // session read it, so listeners must wait for this.
   const [joined, setJoined] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // sessions/{sessionId}: owner, expiry, closed, removed (undefined = still loading)
+  const [group, setGroup] = useState(undefined);
 
   // ── Auth ────────────────────────────────────────────────────────────────────
   // Reuse whoever is signed in (email account or guest); only create an anonymous
@@ -208,6 +212,23 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     });
     return unsub;
   }, []);
+
+  // ── Group document: may I (still) be here? ──────────────────────────────────
+  useEffect(() => {
+    if (fbStatus !== "online" || !sessionId) return undefined;
+    return onSnapshot(
+      doc(db, "sessions", sessionId),
+      (snap) => setGroup(snap.exists() ? snap.data() : null),
+      (err) => {
+        console.error("Group listener error:", err);
+        setGroup(null);
+      }
+    );
+  }, [fbStatus, sessionId]);
+
+  const groupState = group === undefined ? "loading" : groupStatus(group, myUid.current, now);
+  const groupOk = groupState === "ok";
+  const isOwner = !!group && group.ownerUid === myUid.current;
 
   // Re-evaluate member freshness periodically even when no snapshot arrives
   useEffect(() => {
@@ -248,7 +269,8 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   // Checked every 2 s, written only on real movement (≥ 10 m) or as a 15 s heartbeat.
   const lastWriteRef = useRef(null);
   useEffect(() => {
-    if (fbStatus !== "online") return;
+    // Never write into a group that is missing, closed, expired or that removed me
+    if (fbStatus !== "online" || !groupOk) return;
     const uid = myUid.current;
     if (!uid) return;
 
@@ -298,7 +320,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       clearInterval(interval);
       native?.setReportingContext(null);
     };
-  }, [fbStatus, sessionId, userName]);
+  }, [fbStatus, groupOk, sessionId, userName]);
 
   // ── Listen to members ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -461,6 +483,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       pingId,
       to: targetUid,
       from: userName,
+      fromUid: myUid.current,
       ts: Date.now(),
       expireAt: expiryDate(),
     }).catch(console.error);
@@ -650,6 +673,28 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     onLeave();
   };
 
+  // ── Owner actions ───────────────────────────────────────────────────────────
+  async function handleRemoveMember(member) {
+    try {
+      await removeMember(sessionId, member.uid || member.id);
+      setPingToast(`${member.name} a été retiré du groupe`);
+      handleSendMessage(`🚫 ${member.name} a été retiré du groupe par ${userName}`, "system");
+    } catch (err) {
+      console.error("Remove member failed:", err);
+      setPingToast("⚠️ Impossible de retirer ce membre. Vérifiez votre connexion.");
+    }
+  }
+
+  async function handleCloseGroup() {
+    try {
+      await closeGroup(sessionId);
+      onLeave();
+    } catch (err) {
+      console.error("Close group failed:", err);
+      setPingToast("⚠️ Impossible de fermer le groupe. Vérifiez votre connexion.");
+    }
+  }
+
   async function handleAcceptLocation() {
     saveLocationConsent();
     await requestNotificationPermission(); // Android 13+: needed for the sharing notification
@@ -659,6 +704,27 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   async function openLocationSettings() {
     const { openAppSettings } = await import("./native/locationService.js");
     openAppSettings();
+  }
+
+  // Missing, closed, expired group, or removed from it: explain and go back
+  if (groupState !== "ok" && groupState !== "loading") {
+    return (
+      <div role="alert" style={{
+        width: "100vw", height: "100vh", display: "flex", flexDirection: "column", alignItems: "center",
+        justifyContent: "center", gap: 18, padding: 24, textAlign: "center", background: "var(--bg)", color: "var(--text)",
+      }}>
+        <RifqaLogo size={34} layout="horizontal" />
+        <div style={{ fontSize: 16, fontWeight: 700, maxWidth: 360, lineHeight: 1.5 }}>
+          {GROUP_STATUS_MESSAGES[groupState]}
+        </div>
+        <button onClick={onLeave} style={{
+          padding: "14px 24px", borderRadius: 14, border: "none", background: "var(--accent)",
+          color: "#fff", fontWeight: 800, fontSize: 15, cursor: "pointer",
+        }}>
+          Retour à l'accueil
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -838,6 +904,9 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
           onSendMessage={handleSendMessage}
           userName={userName}
           userColor={myColor}
+          isOwner={isOwner}
+          onRemoveMember={handleRemoveMember}
+          onCloseGroup={handleCloseGroup}
         />
       )}
 

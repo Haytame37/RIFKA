@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { inviteLink, isNative } from "../lib/platform.js";
+import { formatSessionCode } from "../lib/session.js";
 
 export default function InviteModal({ sessionId, onClose }) {
   const [qrUrl, setQrUrl] = useState("");
@@ -99,7 +100,7 @@ export default function InviteModal({ sessionId, onClose }) {
               fontFamily: "monospace", fontSize: 18, fontWeight: 700,
               color: "var(--accent2)", letterSpacing: "0.06em"
             }}>
-              {sessionId?.toUpperCase?.()}
+              {formatSessionCode(sessionId)}
             </div>
           </div>
           <div style={{

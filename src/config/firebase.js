@@ -1,12 +1,12 @@
 import { initializeApp } from "firebase/app";
 import { Capacitor } from "@capacitor/core";
 import {
-  getFirestore, connectFirestoreEmulator, doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
-  query, orderBy, limitToLast,
+  getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot,
+  collection, getDocs, serverTimestamp, query, where, orderBy, limitToLast, arrayUnion, writeBatch,
 } from "firebase/firestore";
 import {
   getAuth, connectAuthEmulator, initializeAuth, indexedDBLocalPersistence, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  updateProfile, onAuthStateChanged, deleteUser,
+  updateProfile, onAuthStateChanged, deleteUser, sendEmailVerification, sendPasswordResetEmail,
 } from "firebase/auth";
 
 // The Firebase web config is NOT a secret: it ships in every browser bundle and only
@@ -38,8 +38,9 @@ if (env.VITE_USE_EMULATORS === "true") {
 }
 
 export {
-  firebaseConfig, db, auth,
-  signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, onAuthStateChanged, deleteUser,
-  doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
-  query, orderBy, limitToLast,
+  firebaseConfig, app, db, auth,
+  signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile,
+  onAuthStateChanged, deleteUser, sendEmailVerification, sendPasswordResetEmail,
+  doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, collection, getDocs, serverTimestamp,
+  query, where, orderBy, limitToLast, arrayUnion, writeBatch,
 };

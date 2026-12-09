@@ -71,11 +71,24 @@ function ActionBtn({ icon, label, onClick, primary, danger, accent }) {
 export default function MemberSheet({
   members, you, geoStatus, geoAccuracy, onPing, onRegroup, onInvite,
   meetingPoint, myUid, onSetMeetingPoint, onComputeOptimalPoint, onClearMeetingPoint, sessionId, onLeave,
-  messages = [], onSendMessage, userName, userColor
+  messages = [], onSendMessage, userName, userColor,
+  isOwner = false, onRemoveMember, onCloseGroup,
 }) {
   const [open, setOpen] = useState(true);
   const [activeTab, setActiveTab] = useState("members"); // "members" | "chat"
   const [pinging, setPinging] = useState({});
+  // Destructive owner actions need a second tap ("Confirmer ?") instead of a browser dialog
+  const [confirming, setConfirming] = useState(null); // "close" | member id | null
+
+  function confirmThen(key, action) {
+    if (confirming === key) {
+      setConfirming(null);
+      action();
+    } else {
+      setConfirming(key);
+      setTimeout(() => setConfirming((c) => (c === key ? null : c)), 4000);
+    }
+  }
 
   function handlePing(m) {
     setPinging(p => ({ ...p, [m.id]: true }));
@@ -203,6 +216,14 @@ export default function MemberSheet({
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>} label="RDV Central" onClick={onComputeOptimalPoint} accent />
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>} label="REGROUP" onClick={onRegroup} danger />
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>} label="Quitter" onClick={onLeave} />
+            {isOwner && onCloseGroup && (
+              <ActionBtn
+                icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>}
+                label={confirming === "close" ? "Confirmer ?" : "Fermer le groupe"}
+                onClick={() => confirmThen("close", onCloseGroup)}
+                danger
+              />
+            )}
           </div>
 
           {/* 📍 Active Group RDV Status Card */}
@@ -290,6 +311,20 @@ export default function MemberSheet({
                         : (dist ? `À ${dist}` : "Position en attente…")}
                     </div>
                   </div>
+                  {!m.isYou && isOwner && onRemoveMember && (
+                    <button
+                      onClick={() => confirmThen(m.id, () => onRemoveMember(m))}
+                      aria-label={`Retirer ${m.name} du groupe`}
+                      style={{
+                        padding: "5px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, flexShrink: 0,
+                        background: confirming === m.id ? "#DC2626" : "transparent",
+                        border: "1px solid rgba(239,68,68,0.45)",
+                        color: confirming === m.id ? "#fff" : "var(--danger)",
+                      }}
+                    >
+                      {confirming === m.id ? "Confirmer ?" : "Retirer"}
+                    </button>
+                  )}
                   {!m.isYou && (
                     <button
                       onClick={() => handlePing(m)}

@@ -25,7 +25,7 @@ test.describe("@emulator a group of friends", () => {
   test("Amine creates a group", async () => {
     await joinAsGuest(amine.page, "Amine");
     sessionId = sessionIdFrom(amine.page);
-    expect(sessionId).toMatch(/^amine-[a-z2-9]{10}$/);
+    expect(sessionId).toMatch(/^[a-z2-9]{10}$/); // random code, not derived from the name
     await expect(amine.page.getByText("1 en direct")).toBeVisible();
   });
 
@@ -82,6 +82,12 @@ test.describe("@emulator a group of friends", () => {
     await joinAsGuest(yassine.page, "Yassine", { invite: sessionId });
     await expect(yassine.page.getByText("3 en direct")).toBeVisible();
     await expect(yassine.page.getByText(/RDV Regroupement \(Sara\)/).first()).toBeVisible();
+    // Leave properly so the member count below is exact
+    const dismiss = yassine.page.getByRole("button", { name: /Fermer l'alerte/ });
+    if (await dismiss.isVisible()) await dismiss.click(); // the regroup is < 2 min old, so it may ring
+    await yassine.page.getByRole("button", { name: /Membres/ }).click();
+    await yassine.page.getByRole("button", { name: "Quitter" }).click();
+    await expect(amine.page.getByText("2 en direct")).toBeVisible();
     await yassine.context.close();
   });
 
@@ -97,6 +103,19 @@ test.describe("@emulator a group of friends", () => {
     expect(blocking).toEqual([]);
   });
 
+  test("the owner (Amine) can remove a member, who is sent out and cannot come back", async ({ browser }) => {
+    const karim = await newPhone(browser, NEAR_HASSAN);
+    await joinAsGuest(karim.page, "Karim", { invite: sessionId });
+    await amine.page.getByRole("button", { name: /Membres/ }).click();
+    const remove = amine.page.getByRole("button", { name: "Retirer Karim du groupe" });
+    await remove.click();
+    await remove.click(); // second tap confirms
+    await expect(karim.page.getByText("Vous avez été retiré de ce groupe")).toBeVisible();
+    // Sara (not the owner) has no remove buttons
+    await expect(sara.page.getByRole("button", { name: /Retirer .* du groupe/ })).toHaveCount(0);
+    await karim.context.close();
+  });
+
   test("Quitter removes Sara from everyone's map", async () => {
     await sara.page.getByRole("button", { name: /Membres/ }).click();
     await sara.page.getByRole("button", { name: "Quitter" }).click();
@@ -108,5 +127,63 @@ test.describe("@emulator a group of friends", () => {
   test("no JavaScript errors on either phone", async () => {
     expect(amine.errors).toEqual([]);
     expect(sara.errors).toEqual([]);
+  });
+});
+
+test.describe("@emulator invite codes and closing", () => {
+  test.describe.configure({ timeout: 90_000 });
+
+  test("an unknown code shows an error and creates nothing", async ({ browser }) => {
+    const phone = await newPhone(browser, HASSAN_TOWER);
+    const { page } = phone;
+    await page.goto("/");
+    await page.getByRole("button", { name: "Connexion" }).first().click();
+    await page.getByRole("button", { name: /Continuer en mode invité/ }).click();
+    await page.getByPlaceholder("Ex: Haytame").fill("Nadia");
+    await page.getByRole("button", { name: /Rejoindre/ }).first().click();
+    await page.getByPlaceholder("Ex: K7M2-Q9XW-4C").fill("ZZZZ-ZZZZ-ZZ");
+    await page.getByRole("button", { name: /Accéder à la carte/ }).click();
+    await expect(page.getByText("Ce groupe n'existe pas")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("rifqa-session-v2"))).toBeNull();
+    await phone.context.close();
+  });
+
+  test("an invalid code is refused before any network call", async ({ browser }) => {
+    const phone = await newPhone(browser, HASSAN_TOWER);
+    const { page } = phone;
+    await page.goto("/");
+    await page.getByRole("button", { name: "Connexion" }).first().click();
+    await page.getByRole("button", { name: /Continuer en mode invité/ }).click();
+    await page.getByPlaceholder("Ex: Haytame").fill("Nadia");
+    await page.getByRole("button", { name: /Rejoindre/ }).first().click();
+    await page.getByPlaceholder("Ex: K7M2-Q9XW-4C").fill("../../secret");
+    await page.getByRole("button", { name: /Accéder à la carte/ }).click();
+    await expect(page.getByText("Code de groupe invalide")).toBeVisible();
+    await phone.context.close();
+  });
+
+  test("closing the group sends everyone out", async ({ browser }) => {
+    const owner = await newPhone(browser, HASSAN_TOWER);
+    const guest = await newPhone(browser, NEAR_HASSAN);
+    await joinAsGuest(owner.page, "Leila");
+    const id = sessionIdFrom(owner.page);
+    await joinAsGuest(guest.page, "Omar", { invite: id });
+    await expect(owner.page.getByText("2 en direct")).toBeVisible();
+
+    const close = owner.page.getByRole("button", { name: /Fermer le groupe|Confirmer/ });
+    await close.click();
+    await owner.page.getByRole("button", { name: "Confirmer ?" }).click();
+    await expect(guest.page.getByText("Ce groupe a été fermé")).toBeVisible();
+
+    // The invite link no longer works
+    const late = await newPhone(browser, NEAR_HASSAN);
+    await late.page.goto(`/?s=${id}`);
+    await late.page.getByRole("button", { name: "Connexion" }).first().click();
+    await late.page.getByRole("button", { name: /Continuer en mode invité/ }).click();
+    await late.page.getByPlaceholder("Ex: Haytame").fill("Late");
+    await late.page.getByRole("button", { name: /Accéder à la carte/ }).click();
+    await expect(late.page.getByText("Ce groupe a été fermé")).toBeVisible();
+
+    await Promise.all([owner.context.close(), guest.context.close(), late.context.close()]);
   });
 });

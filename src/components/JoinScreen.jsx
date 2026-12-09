@@ -3,7 +3,8 @@ import { Sun, Moon, Globe } from "lucide-react";
 import RifqaLogo from "./RifqaLogo.jsx";
 import { auth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, signInAnonymously } from "../config/firebase.js";
 import { LANGUAGES, TRANSLATIONS } from "../config/i18n.js";
-import { createSessionId, normalizeSessionCode, isValidSessionId } from "../lib/session.js";
+import { normalizeSessionCode, isValidSessionId, formatSessionCode } from "../lib/session.js";
+import { createGroup, assertJoinable, GroupError } from "../lib/groups.js";
 import { publicPageUrl, isNative } from "../lib/platform.js";
 import DeleteAccount from "./DeleteAccount.jsx";
 
@@ -62,43 +63,55 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
   const [loading, setLoading] = useState(false);
 
   // Handle Form Submission
-  // Every path either joins a group or shows an error: there is no silent
-  // fallback into a shared group, because joining starts broadcasting the
-  // user's live location to everyone in it.
-  function resolveSessionId(fallbackName) {
+  // Every path either joins an EXISTING group, creates a NEW one, or shows an error.
+  // Nothing is created by mistake: a typed code must match a live group.
+
+  /** "" = create a new group; a code = join it; null = invalid code (error shown). */
+  function typedCode() {
     const typed = normalizeSessionCode(code);
-    if (typed) {
-      if (!isValidSessionId(typed)) {
-        setError("Code de groupe invalide (lettres, chiffres et tirets uniquement).");
-        return null;
-      }
-      return typed;
+    if (!typed) return "";
+    if (!isValidSessionId(typed)) {
+      setError("Code de groupe invalide (lettres, chiffres et tirets uniquement).");
+      return null;
     }
-    return createSessionId(fallbackName);
+    return typed;
+  }
+
+  async function enterGroup(uid, sessionCode) {
+    if (sessionCode) {
+      await assertJoinable(sessionCode, uid); // throws GroupError with a clear message
+      return sessionCode;
+    }
+    return createGroup(uid);
+  }
+
+  async function run(action) {
+    setLoading(true);
+    try {
+      await action();
+    } catch (err) {
+      console.error(err);
+      setError(err instanceof GroupError ? err.message : authErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleSubmit() {
     setError("");
 
-    // 1. GUEST / QUICK JOIN MODE
+    // 1. GUEST MODE: create a group, or join one with its code
     if (tab === "guest") {
       if (!name.trim()) return setError("Entrez votre prénom ou pseudo");
       if (guestMode === "join" && !code.trim()) return setError("Entrez le code d'invitation");
+      const sessionCode = guestMode === "create" ? "" : typedCode();
+      if (sessionCode === null) return;
 
-      const sessionId = guestMode === "create" ? createSessionId(name) : resolveSessionId(name);
-      if (!sessionId) return;
-
-      setLoading(true);
-      try {
-        if (!auth.currentUser) await signInAnonymously(auth);
+      return run(async () => {
+        const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+        const sessionId = await enterGroup(user.uid, sessionCode);
         onJoin({ sessionId, userName: name.trim() });
-      } catch (err) {
-        console.error(err);
-        setError(authErrorMessage(err));
-      } finally {
-        setLoading(false);
-      }
-      return;
+      });
     }
 
     // 2. SIGN UP MODE
@@ -106,41 +119,30 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
       if (!name.trim()) return setError("Entrez votre prénom ou pseudo");
       if (!email.trim() || !email.includes("@")) return setError("Entrez une adresse email valide");
       if (!password || password.length < 6) return setError("Le mot de passe doit contenir au moins 6 caractères");
+      const sessionCode = typedCode();
+      if (sessionCode === null) return;
 
-      const sessionId = resolveSessionId(name);
-      if (!sessionId) return;
-
-      setLoading(true);
-      try {
+      return run(async () => {
         const userCred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(userCred.user, { displayName: name.trim() });
+        const sessionId = await enterGroup(userCred.user.uid, sessionCode);
         onJoin({ sessionId, userName: name.trim() });
-      } catch (err) {
-        console.error(err);
-        setError(authErrorMessage(err));
-      } finally {
-        setLoading(false);
-      }
-      return;
+      });
     }
 
     // 3. SIGN IN MODE
     if (tab === "signin") {
       if (!email.trim() || !email.includes("@")) return setError("Entrez votre email");
       if (!password) return setError("Entrez votre mot de passe");
+      const sessionCode = typedCode();
+      if (sessionCode === null) return;
 
-      setLoading(true);
-      try {
+      return run(async () => {
         const userCred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const displayName = userCred.user?.displayName || email.split("@")[0];
-        const sessionId = resolveSessionId(displayName);
-        if (sessionId) onJoin({ sessionId, userName: displayName });
-      } catch (err) {
-        console.error(err);
-        setError(authErrorMessage(err));
-      } finally {
-        setLoading(false);
-      }
+        const sessionId = await enterGroup(userCred.user.uid, sessionCode);
+        onJoin({ sessionId, userName: displayName });
+      });
     }
   }
 
@@ -283,7 +285,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
           }}>
             <span style={{ fontSize: 18 }}>👋</span>
             <div style={{ fontSize: 13, color: "#10B981", fontWeight: 600, lineHeight: 1.4 }}>
-              Vous avez été invité à rejoindre le groupe <span style={{ color: "var(--lp-text)", fontWeight: 800 }}>{prefillSession.toUpperCase()}</span>
+              Vous avez été invité à rejoindre le groupe <span style={{ color: "var(--lp-text)", fontWeight: 800 }}>{formatSessionCode(prefillSession)}</span>
             </div>
           </div>
         )}
@@ -389,6 +391,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
                   onChange={(e) => { setName(e.target.value); setError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
                   placeholder="Ex: Haytame"
+                  maxLength={30}
                   autoFocus
                   style={{
                     width: "100%", padding: "14px 16px",
@@ -452,6 +455,7 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
                   onChange={(e) => { setName(e.target.value); setError(""); }}
                   onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
                   placeholder="Ex: Haytame"
+                  maxLength={30}
                   autoFocus
                   style={{
                     width: "100%", padding: "14px 16px",
@@ -503,7 +507,9 @@ export default function JoinScreen({ onJoin, prefillSession = "", defaultTab = "
                         value={code}
                         onChange={(e) => { setCode(e.target.value); setError(""); }}
                         onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-                        placeholder="Ex: haytame-a8x3z"
+                        placeholder="Ex: K7M2-Q9XW-4C"
+                        maxLength={80}
+                        autoCapitalize="characters"
                         style={{
                           width: "100%", padding: "14px 16px",
                           background: "var(--lp-bg-input)", border: "1px solid var(--lp-border-2)",

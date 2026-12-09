@@ -120,6 +120,15 @@ npm run dev
 
 Open http://localhost:5173. Geolocation needs HTTPS or `localhost`; to test on a phone, deploy a preview or use a tunnel.
 
+### Local Firebase emulators
+
+Tests never touch the real project. `npm run test:rules` and `npm run test:e2e` start the Auth + Firestore emulators themselves (Java 21 required). To click around against emulators by hand:
+
+```bash
+npx firebase emulators:start --only auth,firestore --project demo-rifka
+VITE_USE_EMULATORS=true VITE_FIREBASE_PROJECT_ID=demo-rifka npm run dev
+```
+
 | Script | What it does |
 |---|---|
 | `npm run dev` | Development server |
@@ -165,7 +174,13 @@ RIFKA/
 │   │   ├── RDVPickerBar.jsx    meeting-point picker and place search
 │   │   ├── InviteModal.jsx     QR code and share link
 │   │   └── ErrorBoundary.jsx   crash screen with a way out
-│   ├── hooks/useGeoLocation.js live GPS
+│   ├── hooks/
+│   │   ├── useSession.js       sign-in, group document (owner, expiry, closed, removed)
+│   │   ├── usePresence.js      publish my position, follow members, heartbeat
+│   │   ├── useChat.js          last 100 messages, send
+│   │   ├── useRegroup.js       REGROUP and ping alerts
+│   │   ├── useMeetingPoint.js  the group's meeting point
+│   │   └── useGeoLocation.js   live GPS (browser or Android background service)
 │   ├── native/             Android only: background location, native HTTP to Firestore, notifications
 │   ├── lib/                pure, unit-tested logic
 │   │   ├── geo.js              haversine, bearing, geometric median
@@ -185,10 +200,11 @@ RIFKA/
 **Data model (Firestore)**
 
 ```
+sessions/{groupId}                    ownerUid, createdAt, expiresAt (24 h), closed, removed[]
 sessions/{groupId}/members/{uid}      name, color, lat, lng, accuracy, online, updatedAt, expireAt
 sessions/{groupId}/meta/meetingPoint  active, lat, lng, name, setBy, setByUid
 sessions/{groupId}/meta/regroup       id, active, triggeredBy, triggeredAt
-sessions/{groupId}/meta/ping          pingId, to, from, ts
+sessions/{groupId}/meta/ping          pingId, to, from, fromUid, ts
 sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expireAt
 ```
 

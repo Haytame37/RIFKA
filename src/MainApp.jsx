@@ -1,9 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import {
-  db,
-  doc, setDoc, addDoc, deleteDoc, onSnapshot, collection, serverTimestamp,
-  query, orderBy, limitToLast
-} from "./config/firebase.js";
+import { db, doc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from "./config/firebase.js";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import { haversineMeters, geometricMedian } from "./lib/geo.js";
 import { isFreshEvent, toMillis, expiryDate } from "./lib/presence.js";
@@ -12,6 +8,7 @@ import { isNative } from "./lib/platform.js";
 import { GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
 import { useSession } from "./hooks/useSession.js";
 import { usePresence } from "./hooks/usePresence.js";
+import { useChat } from "./hooks/useChat.js";
 import { removeMember, closeGroup } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
@@ -263,42 +260,9 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     return unsub;
   }, [sessionId, joined]);
 
-  const [messages, setMessages] = useState([]);
-
-  // ── Group Chat Listener ───────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId || !joined) return;
-    // limitToLast: the 100 MOST RECENT messages. limit(100) on an ascending query
-    // returned the first 100 ever sent, so new messages stopped appearing.
-    const q = query(
-      collection(db, "sessions", sessionId, "messages"),
-      orderBy("ts", "asc"),
-      limitToLast(100)
-    );
-    const unsub = onSnapshot(q, (snap) => {
-      const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setMessages(msgs);
-    }, (err) => console.error("Chat listener error:", err));
-    return unsub;
-  }, [sessionId, joined]);
-
-  const handleSendMessage = useCallback(async (rawText, type = "user") => {
-    const text = (rawText || "").trim().slice(0, 500);
-    if (!sessionId || !text || !myUid.current) return;
-    try {
-      await addDoc(collection(db, "sessions", sessionId, "messages"), {
-        text,
-        uid: myUid.current,
-        name: userName,
-        color: myColor,
-        type,
-        ts: serverTimestamp(),
-        expireAt: expiryDate(),
-      });
-    } catch (e) {
-      console.error("Error sending message:", e);
-    }
-  }, [sessionId, userName, myColor]);
+  const { messages, sendMessage: handleSendMessage } = useChat({
+    sessionId, joined, uid, userName, color: myColor,
+  });
 
   function triggerRegroup() {
     const ref = doc(db, "sessions", sessionId, "meta", "regroup");

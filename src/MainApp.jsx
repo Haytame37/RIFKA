@@ -6,11 +6,12 @@ import {
 } from "./config/firebase.js";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import { haversineMeters, geometricMedian } from "./lib/geo.js";
-import { isMemberOnline, isFreshEvent, shouldWritePosition, toMillis, expiryDate } from "./lib/presence.js";
+import { isFreshEvent, toMillis, expiryDate } from "./lib/presence.js";
 import { notify, requestNotificationPermission } from "./lib/notify.js";
 import { isNative } from "./lib/platform.js";
 import { GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
 import { useSession } from "./hooks/useSession.js";
+import { usePresence } from "./hooks/usePresence.js";
 import { removeMember, closeGroup } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
@@ -20,12 +21,6 @@ import MemberSheet from "./components/MemberSheet.jsx";
 import InviteModal from "./components/InviteModal.jsx";
 import RDVPickerBar from "./components/RDVPickerBar.jsx";
 import RifqaLogo from "./components/RifqaLogo.jsx";
-
-// Color palette for members
-const MEMBER_COLORS = [
-  "#6366F1", "#10B981", "#F59E0B", "#EF4444",
-  "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"
-];
 
 const MAX_NAME_LENGTH = 30; // also enforced by firestore.rules
 const STRAY_DISTANCE_M = 200;
@@ -182,8 +177,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   // Android app: explicit consent before background location starts (see LocationConsent)
   const [locationConsent, setLocationConsent] = useState(() => !isNative || hasLocationConsent());
   const geo = useGeoLocation({ enabled: locationConsent });
-  const { uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
-  const [members, setMembers] = useState([]);
+  const { uid, uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
   const [showInvite, setShowInvite] = useState(false);
   const [regroupAlert, setRegroupAlert] = useState(null);
   const [pingToast, setPingToast] = useState(null);
@@ -191,131 +185,15 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const [isPickingRDV, setIsPickingRDV] = useState(false);
   const [tempRDVPoint, setTempRDVPoint] = useState(null);
   const [viewMode, setViewMode] = useState("map");
-  // True once our member document exists: the security rules only let members of a
-  // session read it, so listeners must wait for this.
-  const [joined, setJoined] = useState(false);
 
-  // ── Browser Notifications & Unload Presence Handler ─────────────────────────
+  // Android asks for notification permission right after the location consent instead
   useEffect(() => {
-    // Android asks for this right after the location consent instead
     if (!isNative) requestNotificationPermission();
+  }, []);
 
-    const markOffline = () => {
-      const uid = myUid.current;
-      if (uid && sessionId) {
-        setDoc(
-          doc(db, "sessions", sessionId, "members", uid),
-          { online: false, updatedAt: serverTimestamp() },
-          { merge: true }
-        ).catch(() => {});
-      }
-    };
-
-    window.addEventListener("beforeunload", markOffline);
-    window.addEventListener("pagehide", markOffline);
-
-    return () => {
-      window.removeEventListener("beforeunload", markOffline);
-      window.removeEventListener("pagehide", markOffline);
-    };
-  }, [sessionId]);
-
-  // ── Stable ref for GPS (avoid interval restarts on every GPS tick) ──────────
-  const geoRef = useRef(geo);
-  useEffect(() => { geoRef.current = geo; }, [geo]);
-
-  // ── Publish my position ─────────────────────────────────────────────────────
-  // Checked every 2 s, written only on real movement (≥ 10 m) or as a 15 s heartbeat.
-  const lastWriteRef = useRef(null);
-  useEffect(() => {
-    // Never write into a group that is missing, closed, expired or that removed me
-    if (fbStatus !== "online" || !groupOk) return;
-    const uid = myUid.current;
-    if (!uid) return;
-
-    const color = MEMBER_COLORS[uid.charCodeAt(0) % MEMBER_COLORS.length];
-    let cancelled = false;
-
-    const writePosition = (force = false) => {
-      const g = geoRef.current;
-      const next = { lat: g.lat ?? null, lng: g.lng ?? null };
-      const t = Date.now();
-      if (!force && !shouldWritePosition({ last: lastWriteRef.current, next, now: t, distanceFn: haversineMeters })) return;
-      lastWriteRef.current = { ...next, at: t };
-
-      setDoc(doc(db, "sessions", sessionId, "members", uid), {
-        uid, name: userName, color,
-        lat: next.lat,
-        lng: next.lng,
-        accuracy: g.accuracy ?? null,
-        gpsLive: g.status === "live",
-        online: true,
-        updatedAt: serverTimestamp(),
-        expireAt: expiryDate(t),
-      }, { merge: true })
-        .then(() => { if (!cancelled) setJoined(true); })
-        .catch((err) => {
-          console.error("Position write failed:", err);
-          lastWriteRef.current = null; // retry on the next tick
-        });
-    };
-
-    writePosition(true);
-    const interval = setInterval(writePosition, 2000);
-
-    // Android app: tell the background reporter who we are, so positions keep being
-    // published (via native HTTP) while the app is closed or the screen is locked.
-    let native = null;
-    if (isNative) {
-      import("./native/locationService.js").then((mod) => {
-        if (cancelled) return;
-        native = mod;
-        mod.setReportingContext({ sessionId, uid, name: userName, color });
-      });
-    }
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-      native?.setReportingContext(null);
-    };
-  }, [fbStatus, groupOk, sessionId, userName]);
-
-  // ── Listen to members ───────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId || !joined) return;
-    const unsub = onSnapshot(
-      collection(db, "sessions", sessionId, "members"),
-      (snap) => {
-        const list = snap.docs
-          .map(docSnap => {
-            const m = docSnap.data();
-            return { ...m, id: m.uid || docSnap.id, isYou: m.uid === myUid.current };
-          });
-        setMembers(list);
-      },
-      (err) => {
-        console.error("Firestore error:", err);
-      }
-    );
-    return unsub;
-  }, [sessionId, joined]);
-
-  // Online = no explicit leave AND a heartbeat within the last 45 s. Closing the
-  // tab or losing the network no longer leaves a "ghost" member forever.
-  const activeMembers = useMemo(() => {
-    return members.filter(m => m.isYou || isMemberOnline(m, now));
-  }, [members, now]);
-
-  const myColor = useMemo(() => {
-    const me = activeMembers.find(m => m.isYou);
-    if (me?.color) return me.color;
-    const uid = myUid.current;
-    if (!uid) return MEMBER_COLORS[0];
-    return MEMBER_COLORS[uid.charCodeAt(0) % MEMBER_COLORS.length];
-    // fbStatus: myUid is a ref, so re-run once auth resolves
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMembers, fbStatus]);
+  const { activeMembers, you, joined, myColor } = usePresence({
+    sessionId, uid, fbStatus, groupOk, userName, geo, now,
+  });
 
   const lastHandledRegroupId = useRef(null);
   const lastSeenPingId = useRef(null);
@@ -516,7 +394,6 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     if (name) setTempRDVPoint((p) => (p && p.lat === lat && p.lng === lng ? { lat, lng, name } : p));
   }, []);
 
-  const you = activeMembers.find(m => m.isYou);
   const strayMembers = useMemo(() => activeMembers.filter(m => {
     if (m.isYou || m.lat == null || m.lng == null || you?.lat == null) return false;
     return haversineMeters(you.lat, you.lng, m.lat, m.lng) > STRAY_DISTANCE_M;

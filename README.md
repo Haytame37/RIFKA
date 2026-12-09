@@ -120,6 +120,10 @@ npm run dev
 
 Open http://localhost:5173. Geolocation needs HTTPS or `localhost`; to test on a phone, deploy a preview or use a tunnel.
 
+### Configuration
+
+Everything works with no configuration (public OSM/Nominatim/OSRM servers, rifka-demo project). For production, copy `.env.example` to `.env.local` and set the providers: tiles (`VITE_TILE_URL`), geocoder (`VITE_GEOCODER_URL`, `VITE_GEOCODER_EMAIL`), routing (`VITE_ROUTING_URL`), and optionally App Check, Sentry and the Realtime Database presence. No secret ever goes in a `VITE_*` variable.
+
 ### Local Firebase emulators
 
 Tests never touch the real project. `npm run test:rules` and `npm run test:e2e` start the Auth + Firestore emulators themselves (Java 21 required). To click around against emulators by hand:
@@ -216,13 +220,15 @@ sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expiresA
 
 Location is sensitive data, so access is enforced on the server by [`firestore.rules`](firestore.rules), not by the app:
 
+- **Consent first**: before any location is shared, a screen (FR/EN/ES/AR) says what is shared, with whom, for how long and how to stop. Sharing can be **paused** at any time.
+- A group is a document with an **owner** and a **24 h lifetime**. Its code has 10 random characters from the Web Crypto API (50 bits), nothing from the user's name. A typed code never creates a group: unknown, closed or expired codes are refused with a clear message.
 - Only **signed-in members of a group** can read its positions, chat and alerts. There is no way to list groups or query across them.
-- A group id contains **10 random characters from the Web Crypto API** (~51 bits), so it cannot be guessed. The invite link is the key: share it only with your group.
-- Each user can write **only their own** position, and every write is validated: field whitelist, coordinate ranges, name length, colour format, server timestamps.
+- Each user can write **only their own** data, and every write is validated: field whitelist, coordinate ranges, names ≤ 30 characters, messages ≤ 500, colour format, server timestamps, open group.
+- The **owner** can remove a member (who cannot come back) and **close** the group, which deletes all its data.
 - Member names and place names are **HTML-escaped** before they reach the map.
-- Chat messages are immutable.
+- Optional: **App Check** (reCAPTCHA v3, `VITE_APPCHECK_SITE_KEY`) and **Sentry** error reports without personal data (`VITE_SENTRY_DSN`). Both are off by default.
 
-**Data retention**: *Quitter* deletes your position immediately. Positions, messages, meeting points and alerts also carry an `expiresAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
+**Data retention**: *Quitter et effacer mes données* deletes your position and your messages immediately. Positions, messages, meeting points, alerts and the group itself also carry an `expiresAt` 24 h after their last update, so a Firestore **TTL policy** deletes them automatically. Enable it once per project:
 
 ```bash
 gcloud firestore fields ttls update expiresAt --collection-group=members  --enable-ttl --project=rifka-demo
@@ -245,10 +251,11 @@ The web app wrapped with Capacitor. On top of the website it keeps sharing your 
 
 ## Tests & CI
 
-- **Unit tests** (`npm test`): geometry (distances, bearings, geometric median beats the average), presence and heartbeat rules, write throttling, group ids, invite-link parsing, HTML escaping.
-- **End-to-end tests** (`npm run test:e2e`): Playwright on an emulated Pixel 7. Three phones join the same group and exercise the invite link, stray warning, chat, ping, REGROUP, meeting point, late joiner and *Quitter*, plus axe accessibility scans (WCAG 2.1 AA) of every screen.
-- **Security-rules tests** (`npm run test:rules`): outsiders can't read a group, nobody can write someone else's position or scrape all groups, invalid data is rejected, messages are immutable, and more.
-- **GitHub Actions** runs lint, unit tests, the rules tests in the Firestore emulator and a production build on every push and pull request, and builds the Android APK.
+- **Unit tests** (`npm test`): geometry (geometric median beats the average), presence and last-seen rules, battery saver, write throttling, group codes (10,000 samples), group status, invite-link parsing, HTML escaping, map/geocoder/routing configuration, Firestore REST encoding.
+- **Component tests** (`npm test`, Testing Library + jsdom): the join flow (unknown/invalid codes, offline, sign-up e-mail, password reset), the chat input, the consent screen (with axe).
+- **Security-rules tests** (`npm run test:rules`): 31 Firestore cases (signed-out, non-members, cross-group, owner powers, closed/expired/removed groups, validation) and Realtime Database presence rules.
+- **End-to-end tests** (`npm run test:e2e`): Playwright on an emulated Pixel 7 against the Firebase emulators. Several phones exercise invite links, consent, stray warning, chat, ping, REGROUP, meeting point, late joiner, owner removal, closing a group, pause, greyed-out members, leave-and-delete, plus axe accessibility scans (WCAG 2.1 AA) and the offline app shell.
+- **GitHub Actions** runs lint, unit and component tests, the rules tests and the E2E tests in the emulators, a production build, and builds the Android APK.
 
 Pre-launch report (test results, blockers, costs, Google Play checklist): [LAUNCH.md](LAUNCH.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 

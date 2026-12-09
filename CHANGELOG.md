@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 · 2026-12-09 (release candidate)
+
+Hardening pass against the production-readiness review (details: docs/HARDENING.md).
+
+### Added
+- Group documents with an owner and a 24 h lifetime; the owner can remove a member and close the group.
+- Consent screen (FR/EN/ES/AR) before any location is shared; pause sharing; "leave and delete my data".
+- Greyed-out members with "last seen"; optional instant offline with the Realtime Database; battery saver.
+- Offline app shell (service worker), Screen Wake Lock notice on the website.
+- Password reset and e-mail verification; optional App Check and Sentry.
+- Component tests (join flow, chat input, consent) and more E2E (owner, closing, pause, offline).
+
+### Changed
+- Group codes: 10 random characters, never derived from the name; unknown codes no longer create groups.
+- Map tiles, geocoder and routing configurable by environment; no routing key in the app.
+- MainApp split into hooks (useSession, usePresence, useChat, useRegroup, useMeetingPoint).
+- Arabic pages right-to-left; landing claims corrected in four languages.
+- TTL field renamed `expiresAt` (also on groups, meeting points and alerts).
+
 ## 1.1.0 · 2026-12-08 (release candidate)
 
 ### Added

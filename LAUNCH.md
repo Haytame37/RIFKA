@@ -1,10 +1,10 @@
-# RIFQA : rapport de pré-lancement (v1.1.0)
+# RIFQA : rapport de pré-lancement (v1.2.0)
 
-Date : 8 décembre 2026 · Branche `chore/production-ready` · Site + application Android.
+Mis à jour le 9 décembre 2026 (passe de durcissement : docs/HARDENING.md) · Branche `chore/production-ready` · Site + application Android.
 
 ## Verdict
 
-**Pas encore prêt pour le public : 7 bloquants, tous des actions de configuration (aucun code à écrire).**
+**Pas encore prêt pour le public : 8 bloquants, tous des actions de configuration (aucun code à écrire).**
 Le code, les tests et la documentation sont prêts. Une fois la section 3 cochée et la CI verte, le lancement est possible.
 
 ## 1. Résultats des tests
@@ -12,14 +12,14 @@ Le code, les tests et la documentation sont prêts. Une fois la section 3 coché
 | Vérification | Où | Résultat |
 |---|---|---|
 | Lint (ESLint, règles React + hooks) | sandbox | ✅ 0 erreur |
-| Tests unitaires (Vitest) | sandbox | ✅ 39/39 |
+| Tests unitaires + composants (Vitest, Testing Library) | sandbox | ✅ 81/81 |
 | Build de production | sandbox | ✅ |
-| Tests E2E interface (Playwright, téléphone Pixel 7) : landing, langues, lien d'invitation, validations, mode hors-ligne, pages légales, suppression de compte | sandbox | ✅ 19/19 |
+| Tests E2E interface (Playwright, téléphone Pixel 7) : landing, langues, lien d'invitation, validations, mode hors-ligne, app hors réseau, pages légales, suppression de compte | sandbox | ✅ 21/21 |
 | Accessibilité (axe-core, WCAG 2.1 AA) : landing, connexion, invité, confidentialité, thèmes clair et sombre | sandbox | ✅ 0 violation grave (corrigées : contrastes, libellés des sélecteurs et boutons, focus clavier) |
 | Lighthouse mobile (landing) | sandbox | Performance 89 · Accessibilité 100 · Bonnes pratiques 100 · SEO 100 |
 | Dépendances livrées aux utilisateurs (`npm audit --omit=dev`) | sandbox | ✅ 0 vulnérabilité (avant : 5, dont 1 critique) |
-| Règles de sécurité Firestore (20 cas) | **CI uniquement** | ⏳ émulateur non téléchargeable dans le sandbox |
-| E2E temps réel avec 3 téléphones : rejoindre par lien, alerte « éloigné », chat, ping, REGROUP, RDV, retardataire, accessibilité de la carte, « Quitter » | **CI uniquement** | ⏳ même raison |
+| Règles de sécurité Firestore (31 cas) + Realtime Database (4) | **CI uniquement** | ⏳ émulateur non téléchargeable dans le sandbox |
+| E2E temps réel (17 tests, jusqu'à 4 téléphones) : lien, consentement, « éloigné », chat, ping, REGROUP, RDV, retardataire, retrait par le créateur, fermeture, pause, membre grisé, quitter et effacer | **CI uniquement** | ⏳ même raison |
 | Compilation de l'APK Android | **CI uniquement** | ⏳ SDK Android non disponible dans le sandbox |
 | Localisation en arrière-plan, notifications téléphone en poche | **vrai téléphone** | ⏳ voir docs/ANDROID.md |
 
@@ -40,11 +40,14 @@ Lancer tout en local : `npm run test:all` (Java 21 requis pour les émulateurs).
 
 ## 3. Bloquants avant le lancement
 
+La liste complète et ordonnée des actions manuelles (règles, clés, App Check, TTL, anciennes données) est dans **docs/HARDENING.md › Manual steps**. Les points ci-dessous en sont le minimum.
+
 - [ ] **Email de contact** dans `public/privacy.html` (marqué `[À COMPLÉTER]`). Obligatoire pour la loi 09-08 et pour Google Play.
 - [ ] **Faire relire** la politique de confidentialité et les conditions. Ce sont des brouillons fidèles au code, pas un avis juridique. Vérifier auprès de la **CNDP** si une déclaration préalable est nécessaire (traitement de données de localisation).
 - [ ] **CI entièrement verte** sur la branche : jobs *Lint, unit tests, build*, *Firestore security rules*, *End-to-end*, *Android APK*.
 - [ ] **Passer le projet Firebase au plan Blaze + alerte budgétaire** (voir section 4). Avec le plan gratuit, l'app cesse de fonctionner dès qu'environ 25 personnes-heures de groupe sont consommées dans la journée.
-- [ ] **Déployer** `npm run deploy`, puis activer les 3 politiques TTL (README > Data retention).
+- [ ] **Déployer** `npm run deploy`, puis activer les 4 politiques TTL (README > Data retention).
+- [ ] **Supprimer les anciens groupes** (collection `sessions`) juste après le déploiement : ils n'ont pas de document de groupe et seront refusés.
 - [ ] **Tester sur 2 vrais téléphones Android** (checklist de docs/ANDROID.md), dont un Xiaomi ou un Samsung (économie de batterie agressive).
 - [ ] **Remettre `public/tourist-bg.png`** depuis votre PC (ou supprimer la section).
 

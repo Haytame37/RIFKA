@@ -1,7 +1,7 @@
 {
   "name": "rifka",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "RIFQA (رفقاء): real-time group navigation — live positions, shared meeting point, walking routes, regroup alerts and chat.",
   "homepage": "https://rifka-demo.web.app",
   "repository": {

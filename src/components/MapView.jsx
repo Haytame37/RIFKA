@@ -5,6 +5,7 @@ import { escapeHtml, safeColor } from "../lib/html.js";
 import { haversineMeters } from "../lib/geo.js";
 import { fetchWalkingRoute } from "../lib/routing.js";
 import { TILE_LAYERS } from "../lib/maps.js";
+import { lastSeenLabel } from "../lib/presence.js";
 
 // Re-route a member only when they moved this far from where their last route started.
 const REROUTE_SELF_M = 25;
@@ -168,13 +169,18 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
       }
 
       const isStray = strayMemberIds.has(m.id);
+      const away = m.status === "stale" || m.status === "offline";
       const name = escapeHtml(m.name);
-      const label = isStray ? `⚠️ ${name} (Éloigné)` : (m.isYou ? `${name} (Vous)` : name);
+      // A member without updates keeps their LAST position, greyed, with its age
+      const label = away
+        ? `${name} · ${escapeHtml(lastSeenLabel(m.lastSeen))}`
+        : isStray ? `⚠️ ${name} (Éloigné)` : (m.isYou ? `${name} (Vous)` : name);
+      const iconColor = away ? "#94A3B8" : m.color;
       const tooltipClass = isStray ? "rifqa-tooltip rifqa-stray-tooltip" : "rifqa-tooltip";
 
       const existing = markersRef.current[m.id];
       if (existing) {
-        existing.setLatLng([lat, lng]).setIcon(makeIcon(m.color, m.isYou, 14, isStray));
+        existing.setLatLng([lat, lng]).setIcon(makeIcon(iconColor, m.isYou, 14, isStray && !away));
         // Rebind so the label and its stray styling follow the member's state
         if (existing.getTooltip()?.options.className !== tooltipClass) {
           existing.unbindTooltip().bindTooltip(label, {
@@ -185,7 +191,7 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
         }
       } else {
         markersRef.current[m.id] = L.marker([lat, lng], {
-          icon: makeIcon(m.color, m.isYou, 14, isStray),
+          icon: makeIcon(iconColor, m.isYou, 14, isStray && !away),
           zIndexOffset: m.isYou ? 1000 : 0,
           title: m.name,
         })
@@ -322,6 +328,13 @@ export default function MapView({ members, meetingPoint, isPickingRDV, tempRDVPo
 
     members.forEach(async (m) => {
       if (m.lat == null || m.lng == null) return;
+      // No route from a position that is no longer being updated
+      if (m.status === "stale" || m.status === "offline") {
+        routePolylinesRef.current[m.id]?.remove();
+        delete routePolylinesRef.current[m.id];
+        delete routeCacheRef.current[m.id];
+        return;
+      }
 
       // Already at the meeting point
       if (haversineMeters(m.lat, m.lng, destLat, destLng) < 30) {

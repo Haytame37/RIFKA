@@ -19,7 +19,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-rifka \"vitest run --config vitest.rules.config.js\"",
+    "test:rules": "firebase emulators:exec --only firestore,database --project demo-rifka \"vitest run --config vitest.rules.config.js\"",
     "check": "npm run lint && npm test && npm run build",
     "deploy": "npm run check && firebase deploy --only hosting,firestore:rules",
     "android:sync": "npm run build && cap sync android",

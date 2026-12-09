@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { db, doc, setDoc, onSnapshot, collection, serverTimestamp } from "../config/firebase.js";
 import { haversineMeters } from "../lib/geo.js";
-import { isMemberOnline, shouldWritePosition, expiryDate } from "../lib/presence.js";
+import { memberStatus, shouldWritePosition, expiryDate, SHARING_MODES } from "../lib/presence.js";
+import { startPresence, watchPresence } from "../lib/rtdbPresence.js";
 import { isNative } from "../lib/platform.js";
 
 export const MEMBER_COLORS = [
@@ -13,14 +14,17 @@ export const colorFor = (uid) => (uid ? MEMBER_COLORS[uid.charCodeAt(0) % MEMBER
 
 /**
  * Publishes my position and follows the group's members.
- * - position checked every 2 s, written on movement (≥ 10 m) or as a 15 s heartbeat
+ * - position checked every 2 s, written on movement or as a heartbeat
+ *   (normal: 10 m / 15 s; battery saver: 25 m / 45 s)
+ * - every member gets a status: live, stale (grey + "last seen"), offline, hidden
  * - never writes unless the group is open for me (`groupOk`)
  * - `joined` becomes true once my member document exists: the security rules only let
  *   members read the group, so every other listener waits for it
  * - Android app: hands my identity to the background reporter (native/locationService)
  */
-export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, now }) {
+export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, now, mode = "normal" }) {
   const [members, setMembers] = useState([]);
+  const [presence, setPresence] = useState({}); // optional Realtime Database presence
   const [joined, setJoined] = useState(false);
   const geoRef = useRef(geo);
   useEffect(() => { geoRef.current = geo; }, [geo]);
@@ -52,7 +56,10 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
       const g = geoRef.current;
       const next = { lat: g.lat ?? null, lng: g.lng ?? null };
       const t = Date.now();
-      if (!force && !shouldWritePosition({ last: lastWriteRef.current, next, now: t, distanceFn: haversineMeters })) return;
+      const { heartbeatMs, minMoveMeters } = SHARING_MODES[mode] || SHARING_MODES.normal;
+      if (!force && !shouldWritePosition({
+        last: lastWriteRef.current, next, now: t, distanceFn: haversineMeters, heartbeatMs, minMoveMeters,
+      })) return;
       lastWriteRef.current = { ...next, at: t };
 
       setDoc(doc(db, "sessions", sessionId, "members", uid), {
@@ -62,6 +69,7 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
         accuracy: g.accuracy ?? null,
         gpsLive: g.status === "live",
         online: true,
+        saver: mode === "saver",
         updatedAt: serverTimestamp(),
         expireAt: expiryDate(t),
       }, { merge: true })
@@ -80,7 +88,7 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
       import("../native/locationService.js").then((mod) => {
         if (cancelled) return;
         native = mod;
-        mod.setReportingContext({ sessionId, uid, name: userName, color });
+        mod.setReportingContext({ sessionId, uid, name: userName, color, mode });
       });
     }
 
@@ -89,7 +97,15 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
       clearInterval(interval);
       native?.setReportingContext(null);
     };
-  }, [fbStatus, groupOk, sessionId, uid, userName, color]);
+  }, [fbStatus, groupOk, sessionId, uid, userName, color, mode]);
+
+  // Optional instant presence (Realtime Database onDisconnect), when configured
+  useEffect(() => {
+    if (!joined || !uid || !sessionId) return undefined;
+    const stop = startPresence(sessionId, uid);
+    const unwatch = watchPresence(sessionId, setPresence);
+    return () => { stop(); unwatch(); };
+  }, [joined, sessionId, uid]);
 
   useEffect(() => {
     if (!sessionId || !joined) return undefined;
@@ -103,11 +119,16 @@ export function usePresence({ sessionId, uid, fbStatus, groupOk, userName, geo, 
     );
   }, [sessionId, joined, uid]);
 
-  const activeMembers = useMemo(
-    () => members.filter((m) => m.isYou || isMemberOnline(m, now)),
-    [members, now]
-  );
-  const you = activeMembers.find((m) => m.isYou);
+  // Everyone still listed (live, stale, offline), with status and last seen
+  const visibleMembers = useMemo(() => members
+    .map((m) => {
+      const { state, lastSeen } = m.isYou ? { state: "live", lastSeen: now } : memberStatus(m, now, presence[m.uid]);
+      return { ...m, status: state, lastSeen };
+    })
+    .filter((m) => m.status !== "hidden"),
+  [members, now, presence]);
+  const liveMembers = useMemo(() => visibleMembers.filter((m) => m.status === "live"), [visibleMembers]);
+  const you = visibleMembers.find((m) => m.isYou);
 
-  return { members, activeMembers, you, joined, myColor: you?.color || color };
+  return { visibleMembers, liveMembers, you, joined, myColor: you?.color || color };
 }

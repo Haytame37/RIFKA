@@ -162,6 +162,19 @@ test.describe("@emulator invite codes and closing", () => {
     await phone.context.close();
   });
 
+  test("a member who loses the network is greyed out with 'last seen', not shown as live", async ({ browser }) => {
+    const watcher = await newPhone(browser, HASSAN_TOWER);
+    const lost = await newPhone(browser, NEAR_HASSAN);
+    await joinAsGuest(watcher.page, "Hind");
+    await joinAsGuest(lost.page, "Reda", { invite: sessionIdFrom(watcher.page) });
+    await expect(watcher.page.getByText("2 en direct")).toBeVisible();
+
+    await lost.context.setOffline(true); // tunnel, dead battery, phone locked on the website…
+    await expect(watcher.page.getByText(/Pas de signal · vu/)).toBeVisible({ timeout: 60_000 });
+    await expect(watcher.page.getByText("1 en direct")).toBeVisible();
+    await Promise.all([watcher.context.close(), lost.context.close()]);
+  });
+
   test("closing the group sends everyone out", async ({ browser }) => {
     const owner = await newPhone(browser, HASSAN_TOWER);
     const guest = await newPhone(browser, NEAR_HASSAN);

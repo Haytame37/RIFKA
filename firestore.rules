@@ -107,7 +107,7 @@ service cloud.firestore {
 
       match /members/{uid} {
         function validMember(d, memberUid) {
-          return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'updatedAt', 'expireAt'])
+          return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'saver', 'updatedAt', 'expireAt'])
             && d.uid == memberUid
             && validName(d.name)
             && validColor(d.color)
@@ -116,6 +116,7 @@ service cloud.firestore {
             && (!('accuracy' in d) || d.accuracy == null || (d.accuracy is number && d.accuracy >= 0))
             && (!('gpsLive' in d) || d.gpsLive is bool)
             && d.online is bool
+            && (!('saver' in d) || d.saver is bool)
             && d.updatedAt == request.time
             && optionalExpiry(d);
         }

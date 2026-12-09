@@ -46,6 +46,26 @@ test.describe("landing page", () => {
   });
 });
 
+test.describe("offline and installable", () => {
+  test("service worker and manifest are served as files, not as the SPA page", async ({ request }) => {
+    const sw = await request.get("/sw.js");
+    expect(sw.headers()["content-type"]).toMatch(/javascript/);
+    expect(await sw.text()).toContain("rifqa-shell");
+    const manifest = await request.get("/manifest.webmanifest");
+    expect(await manifest.text()).toContain('"short_name"');
+  });
+
+  test("the app shell opens without network after a first visit", async ({ page, context }) => {
+    await page.goto("/");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); // now controlled by the service worker
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await context.setOffline(false);
+  });
+});
+
 test.describe("joining a group", () => {
   test("an invite link pre-fills the group", async ({ page }) => {
     await page.goto("/?s=k7m2q9xw4c");

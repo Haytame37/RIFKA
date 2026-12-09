@@ -208,7 +208,7 @@ sessions/{groupId}/meta/ping          pingId, to, from, fromUid, ts
 sessions/{groupId}/messages/{id}      text, uid, name, color, type, ts, expireAt
 ```
 
-**Sync strategy**: each phone checks its position every 2 s and writes only when it moved 10 m or more, plus a heartbeat every 15 s. A member with no heartbeat for 45 s is shown offline. Routes are recomputed only when a member moved 25 m (yourself) or 60 m (others), not on every update.
+**Sync strategy**: each phone checks its position every 2 s and writes only when it moved 10 m or more, plus a heartbeat every 15 s (battery saver: 25 m / 45 s, coarser GPS). A member with no update for 30 s (75 s in battery saver) is greyed out with "vu il y a …" and keeps their last position; after an hour they are no longer listed. Optionally (`VITE_FIREBASE_DATABASE_URL`), a Realtime Database `onDisconnect` marks a member offline the moment their connection drops. On the website, a Screen Wake Lock keeps the screen on and a notice explains that sharing stops when the phone locks; the Android app keeps sharing. Routes are recomputed only when a member moved 25 m (yourself) or 60 m (others), not on every update.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { haversineKm } from "../lib/geo.js";
+import { lastSeenLabel } from "../lib/presence.js";
 import GroupChat from "./GroupChat.jsx";
 
 function distBetween(you, m) {
@@ -73,7 +74,9 @@ export default function MemberSheet({
   meetingPoint, myUid, onSetMeetingPoint, onComputeOptimalPoint, onClearMeetingPoint, sessionId, onLeave,
   messages = [], onSendMessage, userName, userColor,
   isOwner = false, onRemoveMember, onCloseGroup,
+  now = Date.now(), batterySaver = false, onToggleBatterySaver,
 }) {
+  const liveCount = members.filter((m) => m.status !== "stale" && m.status !== "offline").length;
   const [open, setOpen] = useState(true);
   const [activeTab, setActiveTab] = useState("members"); // "members" | "chat"
   const [pinging, setPinging] = useState({});
@@ -138,7 +141,7 @@ export default function MemberSheet({
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
               </svg>
-              Membres ({members.length})
+              Membres ({liveCount})
             </button>
             <button
               onClick={() => { setActiveTab("chat"); if (!open) setOpen(true); }}
@@ -284,17 +287,27 @@ export default function MemberSheet({
 
           {/* Members list */}
           <div style={{ padding: "0 20px" }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
-              Membres ({members.length})
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                Membres ({liveCount} en direct{members.length > liveCount ? ` · ${members.length - liveCount} hors ligne` : ""})
+              </div>
+              {onToggleBatterySaver && (
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
+                  <input type="checkbox" checked={batterySaver} onChange={onToggleBatterySaver} />
+                  Économie de batterie
+                </label>
+              )}
             </div>
             {members.map((m) => {
               const dist = distBetween(you, m);
               const isPinging = pinging[m.id];
+              const away = m.status === "stale" || m.status === "offline";
               return (
                 <div key={m.id} style={{
                   display: "flex", alignItems: "center", gap: 12,
                   padding: "8px 0",
                   borderBottom: "1px solid var(--border)",
+                  opacity: away ? 0.55 : 1,
                 }}>
                   <Avatar name={m.name} color={m.color} isYou={m.isYou} />
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -307,8 +320,10 @@ export default function MemberSheet({
                     </div>
                     <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 1 }}>
                       {m.isYou
-                        ? (geoStatus === "live" ? `GPS en direct · ±${geoAccuracy}m` : "Obtention GPS…")
-                        : (dist ? `À ${dist}` : "Position en attente…")}
+                        ? (geoStatus === "live" ? `GPS en direct · ±${geoAccuracy}m` : geoStatus === "paused" ? "Partage en pause" : "Obtention GPS…")
+                        : away
+                          ? `${m.status === "offline" ? "Hors ligne" : "Pas de signal"} · vu ${lastSeenLabel(m.lastSeen, now)}${dist ? ` · dernière position à ${dist}` : ""}`
+                          : (dist ? `À ${dist}` : "Position en attente…")}
                     </div>
                   </div>
                   {!m.isYou && isOwner && onRemoveMember && (

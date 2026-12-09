@@ -10,6 +10,7 @@ import { usePresence } from "./hooks/usePresence.js";
 import { useChat } from "./hooks/useChat.js";
 import { useRegroup } from "./hooks/useRegroup.js";
 import { useMeetingPoint } from "./hooks/useMeetingPoint.js";
+import { useWakeLock } from "./hooks/useWakeLock.js";
 import { playRegroupSiren } from "./lib/sounds.js";
 import { removeMember, closeGroup } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
@@ -125,7 +126,17 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const userName = (rawUserName || "").trim().slice(0, MAX_NAME_LENGTH) || "Membre";
   // Android app: explicit consent before background location starts (see LocationConsent)
   const [locationConsent, setLocationConsent] = useState(() => !isNative || hasLocationConsent());
-  const geo = useGeoLocation({ enabled: locationConsent });
+  // Battery saver: fewer writes, coarser GPS (remembered on this device)
+  const [batterySaver, setBatterySaver] = useState(() => {
+    try { return localStorage.getItem("rifqa-battery-saver") === "1"; } catch { return false; }
+  });
+  function toggleBatterySaver() {
+    setBatterySaver((on) => {
+      try { localStorage.setItem("rifqa-battery-saver", on ? "0" : "1"); } catch { /* not persisted */ }
+      return !on;
+    });
+  }
+  const geo = useGeoLocation({ enabled: locationConsent, highAccuracy: !batterySaver });
   const { uid, uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
   const [showInvite, setShowInvite] = useState(false);
   const [pingToast, setPingToast] = useState(null);
@@ -133,14 +144,28 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const [tempRDVPoint, setTempRDVPoint] = useState(null);
   const [viewMode, setViewMode] = useState("map");
 
+  // Website: the browser stops GPS when the phone locks, so keep the screen on and say so
+  const screenHeld = useWakeLock(!isNative && locationConsent);
+  const [showScreenNotice, setShowScreenNotice] = useState(() => {
+    if (isNative) return false;
+    try { return sessionStorage.getItem("rifqa-screen-notice") !== "hidden"; } catch { return true; }
+  });
+  function hideScreenNotice() {
+    setShowScreenNotice(false);
+    try { sessionStorage.setItem("rifqa-screen-notice", "hidden"); } catch { /* shown again next time */ }
+  }
+
   // Android asks for notification permission right after the location consent instead
   useEffect(() => {
     if (!isNative) requestNotificationPermission();
   }, []);
 
-  const { activeMembers, you, joined, myColor } = usePresence({
-    sessionId, uid, fbStatus, groupOk, userName, geo, now,
+  const { visibleMembers, liveMembers, you, joined, myColor } = usePresence({
+    sessionId, uid, fbStatus, groupOk, userName, geo, now, mode: batterySaver ? "saver" : "normal",
   });
+  // Live members drive the radar, stray warnings, the central point and the counter;
+  // stale/offline members stay visible, greyed, with their last update.
+  const activeMembers = liveMembers;
 
   const { messages, sendMessage: handleSendMessage } = useChat({
     sessionId, joined, uid, userName, color: myColor,
@@ -315,6 +340,25 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
         </div>
       )}
 
+      {/* Website only: sharing stops when the phone locks */}
+      {showScreenNotice && locationConsent && !isPickingRDV && (
+        <div role="status" style={{
+          position: "absolute", top: strayMembers.length > 0 ? 112 : 64, left: 12, right: 12, zIndex: 740,
+          background: "var(--surface)", border: "1px solid var(--accent2)", borderRadius: 14,
+          padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, color: "var(--text)",
+          fontSize: 12, lineHeight: 1.4, boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+        }}>
+          <span aria-hidden="true" style={{ fontSize: 18 }}>🔆</span>
+          <span style={{ flex: 1 }}>
+            <strong>Gardez l'écran allumé</strong> : sur le site, le partage de position s'arrête quand le téléphone se verrouille.
+            {screenHeld ? " L'écran reste allumé tant que RIFQA est ouvert." : ""} L'app Android, elle, continue écran verrouillé.
+          </span>
+          <button onClick={hideScreenNotice} aria-label="Masquer ce message" style={{
+            background: "transparent", border: "none", color: "var(--text-dim)", fontSize: 18, cursor: "pointer", padding: 4,
+          }}>✕</button>
+        </div>
+      )}
+
       {/* Toast / Banners */}
       {pingToast && <Toast message={pingToast} onDone={() => setPingToast(null)} />}
       
@@ -322,7 +366,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       {regroupAlert && (
         <RegroupModal
           alertData={regroupAlert}
-          members={activeMembers}
+          members={visibleMembers}
           onAcceptRegroup={handleAcceptRegroup}
           onDismiss={dismissRegroup}
         />
@@ -365,7 +409,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
         zIndex: viewMode === "map" ? 1 : 0,
       }}>
         <MapView
-          members={activeMembers}
+          members={visibleMembers}
           meetingPoint={meetingPoint}
           isPickingRDV={isPickingRDV}
           tempRDVPoint={tempRDVPoint}
@@ -448,7 +492,10 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
       {/* Member Sheet (bottom drawer) */}
       {!isPickingRDV && (
         <MemberSheet
-          members={activeMembers}
+          members={visibleMembers}
+          now={now}
+          batterySaver={batterySaver}
+          onToggleBatterySaver={toggleBatterySaver}
           you={you}
           geoStatus={geo.status}
           geoAccuracy={geo.accuracy}

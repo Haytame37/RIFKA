@@ -16,7 +16,7 @@ import { App } from "@capacitor/app";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { mergeDoc, getDocs } from "./firestoreRest.js";
 import { haversineMeters } from "../lib/geo.js";
-import { expiryDate, isFreshEvent, shouldWritePosition } from "../lib/presence.js";
+import { expiryDate, isFreshEvent, shouldWritePosition, SHARING_MODES } from "../lib/presence.js";
 
 const BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
 
@@ -91,9 +91,10 @@ async function reportInBackground(loc) {
   if (!ctx || busy) return;
   const now = Date.now();
   const next = { lat: loc.latitude, lng: loc.longitude };
-  if (!shouldWritePosition({ last: lastWrite, next, now, distanceFn: haversineMeters })) return;
+  const { heartbeatMs, minMoveMeters } = SHARING_MODES[ctx.mode] || SHARING_MODES.normal;
+  if (!shouldWritePosition({ last: lastWrite, next, now, distanceFn: haversineMeters, heartbeatMs, minMoveMeters })) return;
 
-  const { sessionId, uid, name, color } = ctx;
+  const { sessionId, uid, name, color, mode } = ctx;
   busy = true;
   lastWrite = { ...next, at: now };
   try {
@@ -104,6 +105,7 @@ async function reportInBackground(loc) {
       accuracy: Math.round(loc.accuracy ?? 0),
       gpsLive: true,
       online: true,
+      saver: mode === "saver",
       expireAt: expiryDate(now),
     }, "updatedAt");
 

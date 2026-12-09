@@ -9,9 +9,9 @@ import { isNative } from "../lib/platform.js";
  * In the browser this uses navigator.geolocation (foreground only). In the Android
  * app it uses the background-location watcher, which keeps sharing when the app is
  * closed or the screen is locked. `enabled: false` waits (e.g. for the user's
- * consent) without asking for any permission.
+ * consent, or while sharing is paused) without asking for any permission.
  */
-export function useGeoLocation({ enabled = true } = {}) {
+export function useGeoLocation({ enabled = true, highAccuracy = true } = {}) {
   const [geo, setGeo] = useState({ lat: null, lng: null, accuracy: null, status: "waiting" });
 
   useEffect(() => {
@@ -53,12 +53,13 @@ export function useGeoLocation({ enabled = true } = {}) {
         console.warn("GPS error:", err.message);
         setGeo((g) => ({ ...g, status: err.code === 1 ? "denied" : "unavailable" }));
       },
-      // Pedestrian navigation in narrow streets needs the GPS chip, not Wi-Fi/cell estimates.
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 }
+      // Pedestrian navigation in narrow streets needs the GPS chip, not Wi-Fi/cell
+      // estimates; battery saver accepts the coarser, cheaper fix.
+      { enableHighAccuracy: highAccuracy, timeout: 20000, maximumAge: highAccuracy ? 5000 : 30000 }
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [enabled]);
+  }, [enabled, highAccuracy]);
 
   return geo;
 }

@@ -83,3 +83,49 @@ describe("expiryDate", () => {
     expect(RETENTION_MS).toBe(24 * 3600 * 1000);
   });
 });
+
+describe("memberStatus (greying out and last seen)", async () => {
+  const { memberStatus, lastSeenLabel, STALE_AFTER_SAVER_MS, HIDE_AFTER_MS, SHARING_MODES } = await import("../src/lib/presence.js");
+
+  it("is live within 30 s, stale after, hidden after an hour", () => {
+    expect(memberStatus({ updatedAt: ts(NOW - 29_000) }, NOW).state).toBe("live");
+    expect(memberStatus({ updatedAt: ts(NOW - 31_000) }, NOW).state).toBe("stale");
+    expect(memberStatus({ updatedAt: ts(NOW - HIDE_AFTER_MS) }, NOW).state).toBe("hidden");
+  });
+
+  it("gives battery-saver members a longer grace period", () => {
+    expect(memberStatus({ saver: true, updatedAt: ts(NOW - 60_000) }, NOW).state).toBe("live");
+    expect(memberStatus({ saver: true, updatedAt: ts(NOW - STALE_AFTER_SAVER_MS - 1) }, NOW).state).toBe("stale");
+    expect(STALE_AFTER_SAVER_MS).toBeGreaterThan(SHARING_MODES.saver.heartbeatMs);
+  });
+
+  it("is offline after leaving the page", () => {
+    expect(memberStatus({ online: false, updatedAt: ts(NOW - 1000) }, NOW)).toEqual({ state: "offline", lastSeen: NOW - 1000 });
+  });
+
+  it("uses the Realtime Database disconnect only if it happened after the last update", () => {
+    const m = { updatedAt: ts(NOW - 5000) };
+    expect(memberStatus(m, NOW, { online: false, lastChanged: NOW - 2000 }).state).toBe("offline");
+    // Android app: the WebView socket dropped, but native writes continued afterwards
+    expect(memberStatus(m, NOW, { online: false, lastChanged: NOW - 9000 }).state).toBe("live");
+    expect(memberStatus(m, NOW, { online: true, lastChanged: NOW - 2000 }).state).toBe("live");
+  });
+
+  it("labels the last update", () => {
+    expect(lastSeenLabel(NOW - 10_000, NOW)).toBe("à l'instant");
+    expect(lastSeenLabel(NOW - 3 * 60_000, NOW)).toBe("il y a 3 min");
+    expect(lastSeenLabel(NOW - 2 * 3600_000, NOW)).toBe("il y a 2 h");
+  });
+});
+
+describe("battery saver", async () => {
+  const { SHARING_MODES } = await import("../src/lib/presence.js");
+  it("writes less often and needs more movement", () => {
+    const last = { lat: 34.02, lng: -6.83, at: NOW };
+    const opts = { last, distanceFn: haversineMeters, ...SHARING_MODES.saver };
+    expect(shouldWritePosition({ ...opts, next: { lat: 34.0201, lng: -6.83 }, now: NOW + 2000 })).toBe(false); // 11 m
+    expect(shouldWritePosition({ ...opts, next: { lat: 34.0003 + 0.02, lng: -6.83 }, now: NOW + 2000 })).toBe(true); // 33 m
+    expect(shouldWritePosition({ ...opts, next: last, now: NOW + 30_000 })).toBe(false);
+    expect(shouldWritePosition({ ...opts, next: last, now: NOW + 45_000 })).toBe(true);
+  });
+});

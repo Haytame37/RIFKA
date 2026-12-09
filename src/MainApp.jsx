@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { db, doc, setDoc, deleteDoc, onSnapshot, serverTimestamp } from "./config/firebase.js";
+import { db, doc, deleteDoc } from "./config/firebase.js";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
 import { haversineMeters, geometricMedian } from "./lib/geo.js";
-import { isFreshEvent, toMillis, expiryDate } from "./lib/presence.js";
-import { notify, requestNotificationPermission } from "./lib/notify.js";
+import { requestNotificationPermission } from "./lib/notify.js";
 import { isNative } from "./lib/platform.js";
 import { GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
 import { useSession } from "./hooks/useSession.js";
 import { usePresence } from "./hooks/usePresence.js";
 import { useChat } from "./hooks/useChat.js";
+import { useRegroup } from "./hooks/useRegroup.js";
+import { useMeetingPoint } from "./hooks/useMeetingPoint.js";
+import { playRegroupSiren } from "./lib/sounds.js";
 import { removeMember, closeGroup } from "./lib/groups.js";
 import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
 import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
@@ -21,56 +23,6 @@ import RifqaLogo from "./components/RifqaLogo.jsx";
 
 const MAX_NAME_LENGTH = 30; // also enforced by firestore.rules
 const STRAY_DISTANCE_M = 200;
-
-function playPingSound() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // Loud 6-stage alert sequence over 3.5 seconds
-    [0, 0.4, 0.8, 1.2, 1.6, 2.0].forEach((delay, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.type = "sine";
-      const freq = idx % 2 === 0 ? 880 : 1320;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
-      gain.gain.setValueAtTime(0.8, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.35);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + 0.35);
-    });
-  } catch {
-    // Web Audio unavailable or blocked until a user gesture: vibration still runs
-  }
-
-  // Heavy vibration pattern for pocket awareness
-  if (navigator.vibrate) {
-    navigator.vibrate([400, 150, 400, 150, 400, 150, 600, 200, 800]);
-  }
-}
-
-function playRegroupSiren() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1].forEach((delay, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.type = "sawtooth";
-      const freq = idx % 2 === 0 ? 750 : 1100;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
-      gain.gain.setValueAtTime(0.7, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.28);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + 0.28);
-    });
-  } catch {
-    // Web Audio unavailable or blocked until a user gesture: vibration still runs
-  }
-
-  if (navigator.vibrate) {
-    navigator.vibrate([600, 200, 600, 200, 600, 200, 1000]);
-  }
-}
 
 function Toast({ message, onDone }) {
   const onDoneRef = useRef(onDone);
@@ -176,9 +128,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const geo = useGeoLocation({ enabled: locationConsent });
   const { uid, uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
   const [showInvite, setShowInvite] = useState(false);
-  const [regroupAlert, setRegroupAlert] = useState(null);
   const [pingToast, setPingToast] = useState(null);
-  const [meetingPoint, setMeetingPoint] = useState(null);
   const [isPickingRDV, setIsPickingRDV] = useState(false);
   const [tempRDVPoint, setTempRDVPoint] = useState(null);
   const [viewMode, setViewMode] = useState("map");
@@ -192,119 +142,21 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
     sessionId, uid, fbStatus, groupOk, userName, geo, now,
   });
 
-  const lastHandledRegroupId = useRef(null);
-  const lastSeenPingId = useRef(null);
-
-  // ── Regroup listener ────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId || !joined) return;
-    const ref = doc(db, "sessions", sessionId, "meta", "regroup");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (!snap.exists()) return;
-      const d = snap.data();
-      if (d.active && d.id && d.id !== lastHandledRegroupId.current) {
-        lastHandledRegroupId.current = d.id;
-        // An old alert left in Firestore must not ring for someone who joins later
-        const sentAt = toMillis(d.triggeredAt) ?? d.id;
-        if (!isFreshEvent(sentAt)) return;
-        if (d.triggeredBy !== myUid.current) {
-          setRegroupAlert(d);
-          notify("🚨 RIFQA — REGROUPEMENT URGENT", {
-            body: `${d.triggeredByName} demande le rassemblement immédiat du groupe !`,
-            requireInteraction: true,
-            tag: "rifqa-regroup",
-            key: `regroup:${d.id}`,
-            vibrate: [600, 200, 600, 200, 600],
-          });
-        } else {
-          setPingToast("🚨 Demande de regroupement envoyée au groupe !");
-        }
-      }
-    });
-    return unsub;
-  }, [sessionId, joined]);
-
-  // ── Single Group Meeting Point Listener ────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId || !joined) return;
-    const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (snap.exists() && snap.data()?.active) {
-        setMeetingPoint(snap.data());
-      } else {
-        setMeetingPoint(null);
-      }
-    });
-    return unsub;
-  }, [sessionId, joined]);
-
-  // ── Ping listener ───────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId || !joined) return;
-    const ref = doc(db, "sessions", sessionId, "meta", "ping");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (!snap.exists()) return;
-      const d = snap.data();
-      if (d.to === myUid.current && d.pingId && d.pingId !== lastSeenPingId.current) {
-        lastSeenPingId.current = d.pingId;
-        if (!isFreshEvent(d.ts)) return;
-        playPingSound();
-        setPingToast(`🔔 ${d.from} vous cherche !`);
-        notify("🔔 RIFQA — NOUVEAU PING", {
-          body: `${d.from} cherche à vous joindre !`,
-          tag: "rifqa-ping",
-          key: `ping:${d.pingId}`,
-        });
-      }
-    });
-    return unsub;
-  }, [sessionId, joined]);
-
   const { messages, sendMessage: handleSendMessage } = useChat({
     sessionId, joined, uid, userName, color: myColor,
   });
 
-  function triggerRegroup() {
-    const ref = doc(db, "sessions", sessionId, "meta", "regroup");
-    const id = Date.now();
-    setDoc(ref, {
-      id,
-      active: true,
-      triggeredBy: myUid.current,
-      triggeredByName: userName,
-      triggeredAt: serverTimestamp(),
-      expireAt: expiryDate(),
-    }).catch(console.error);
-    handleSendMessage(`🚨 REGROUPEMENT URGENT demandé par ${userName} !`, "system");
-  }
+  const { regroupAlert, dismissRegroup, triggerRegroup, sendPing } = useRegroup({
+    sessionId, joined, uid, userName, sendMessage: handleSendMessage, onToast: setPingToast,
+  });
 
-  function sendPing(targetUid) {
-    const pingId = Date.now();
-    setDoc(doc(db, "sessions", sessionId, "meta", "ping"), {
-      pingId,
-      to: targetUid,
-      from: userName,
-      fromUid: myUid.current,
-      ts: Date.now(),
-      expireAt: expiryDate(),
-    }).catch(console.error);
-  }
+  const { meetingPoint, setMeetingPoint, clearMeetingPoint } = useMeetingPoint({
+    sessionId, joined, uid, userName,
+  });
 
   async function handleSetMeetingPoint(place) {
-    const uid = myUid.current;
-    if (!uid) return;
     try {
-      const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-      await setDoc(ref, {
-        active: true,
-        lat: place.lat,
-        lng: place.lng,
-        name: String(place.name ?? place.displayName ?? "Point de RDV").slice(0, 200),
-        setBy: userName,
-        setByUid: uid,
-        updatedAt: serverTimestamp(),
-        expireAt: expiryDate(),
-      });
+      await setMeetingPoint(place);
       const ptName = place.name ?? "Point de RDV";
       setPingToast(`📍 RDV du groupe fixé à "${ptName}"`);
       handleSendMessage(`📍 Point de RDV fixé à "${ptName}" par ${userName}`, "system");
@@ -317,8 +169,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
 
   async function handleClearMeetingPoint() {
     try {
-      const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-      await setDoc(ref, { active: false }, { merge: true });
+      await clearMeetingPoint();
       setPingToast("📍 Point de RDV retiré");
       handleSendMessage(`📍 Point de RDV retiré par ${userName}`, "system");
     } catch (e) {
@@ -365,7 +216,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
   const strayMemberIds = useMemo(() => new Set(strayMembers.map(m => m.id)), [strayMembers]);
 
   async function handleAcceptRegroup(alertSender) {
-    setRegroupAlert(null);
+    dismissRegroup();
     if (alertSender?.lat != null && alertSender?.lng != null) {
       await handleSetMeetingPoint({
         lat: alertSender.lat,
@@ -473,7 +324,7 @@ export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
           alertData={regroupAlert}
           members={activeMembers}
           onAcceptRegroup={handleAcceptRegroup}
-          onDismiss={() => setRegroupAlert(null)}
+          onDismiss={dismissRegroup}
         />
       )}
 

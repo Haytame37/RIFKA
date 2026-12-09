@@ -1,25 +1,37 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-
-function getInviteBaseUrl() {
-  const { hostname, origin } = window.location;
-  if (hostname === "localhost" || hostname === "127.0.0.1") {
-    return "https://rifka-demo.web.app";
-  }
-  return origin;
-}
+import { inviteLink, isNative } from "../lib/platform.js";
+import { formatSessionCode } from "../lib/session.js";
 
 export default function InviteModal({ sessionId, onClose }) {
   const [qrUrl, setQrUrl] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const link = `${getInviteBaseUrl()}/?s=${encodeURIComponent(sessionId)}`;
+  const link = inviteLink(sessionId);
+  const canShare = isNative || typeof navigator.share === "function";
+
+  async function share() {
+    const text = "Rejoins mon groupe sur RIFQA pour qu'on ne se perde pas :";
+    try {
+      if (isNative) {
+        const { Share } = await import("@capacitor/share");
+        await Share.share({ title: "RIFQA", text, url: link, dialogTitle: "Inviter dans le groupe" });
+      } else {
+        await navigator.share({ title: "RIFQA", text, url: link });
+      }
+    } catch {
+      // share sheet dismissed
+    }
+  }
 
   useEffect(() => {
     QRCode.toDataURL(link, {
       width: 220, margin: 2,
       color: { dark: "#0A0A0F", light: "#FFFFFF" }
-    }).then(setQrUrl).catch(() => {});
+    }).then(setQrUrl).catch((err) => {
+      console.warn("QR code generation failed:", err);
+      setQrUrl("error");
+    });
   }, [link]);
 
   function copy() {
@@ -71,8 +83,10 @@ export default function InviteModal({ sessionId, onClose }) {
           marginBottom: 24, minHeight: 200,
           boxShadow: "0 8px 32px rgba(0,0,0,0.3)"
         }}>
-          {qrUrl
-            ? <img src={qrUrl} alt="QR Code" width={180} height={180} style={{ borderRadius: 8 }} />
+          {qrUrl === "error"
+            ? <div style={{ color: "#555", fontSize: 13, textAlign: "center" }}>QR code indisponible : partagez le lien ou le code ci-dessous.</div>
+            : qrUrl
+            ? <img src={qrUrl} alt="QR code d'invitation au groupe" width={180} height={180} style={{ borderRadius: 8 }} />
             : <div style={{ color: "#aaa", fontSize: 12 }}>Génération…</div>
           }
         </div>
@@ -91,7 +105,7 @@ export default function InviteModal({ sessionId, onClose }) {
               fontFamily: "monospace", fontSize: 18, fontWeight: 700,
               color: "var(--accent2)", letterSpacing: "0.06em"
             }}>
-              {sessionId?.toUpperCase?.()}
+              {formatSessionCode(sessionId)}
             </div>
           </div>
           <div style={{
@@ -118,6 +132,19 @@ export default function InviteModal({ sessionId, onClose }) {
         >
           {copied ? "✓ Lien copié dans le presse-papier" : "📋 Copier le lien d'invitation"}
         </button>
+
+        {canShare && (
+          <button
+            onClick={share}
+            style={{
+              width: "100%", padding: "14px", marginTop: 10,
+              background: "transparent", border: "1px solid var(--border2)",
+              borderRadius: 14, fontSize: 14, fontWeight: 700, color: "var(--text)", cursor: "pointer",
+            }}
+          >
+            📤 Partager (WhatsApp, SMS…)
+          </button>
+        )}
       </div>
     </div>
   );

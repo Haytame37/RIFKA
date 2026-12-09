@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RIFQA</string>
+    <string name="title_activity_main">RIFQA</string>
+    <string name="package_name">ma.rifqa.app</string>
+    <string name="custom_url_scheme">ma.rifqa.app</string>
+
+    <!-- Background location (foreground service) notification -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Partage de position</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_rifqa</string>
+    <string name="capacitor_background_geolocation_notification_color">#4F46E5</string>
+</resources>

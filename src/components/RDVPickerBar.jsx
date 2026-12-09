@@ -1,11 +1,5 @@
 import { useState, useEffect } from "react";
-
-async function searchPlaces(query) {
-  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=5&accept-language=fr`;
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  return res.json();
-}
+import { searchPlaces, SEARCH_MIN_CHARS, SEARCH_DEBOUNCE_MS } from "../lib/maps.js";
 
 export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfirm, onComputeOptimalPoint, onCancel }) {
   const [query, setQuery] = useState("");
@@ -23,22 +17,31 @@ export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfir
     }
   }, [tempPoint?.name, tempPoint?.lat, tempPoint?.lng]);
 
-  // Debounced search
+  const [searchError, setSearchError] = useState("");
+
+  // Debounced, cached search (src/lib/maps.js respects the geocoder's rate limit)
   useEffect(() => {
-    if (query.trim().length < 2) { setResults([]); return; }
+    if (query.trim().length < SEARCH_MIN_CHARS) { setResults([]); setSearchError(""); return; }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsSearching(true);
-      try { const data = await searchPlaces(query); setResults(data); }
-      catch (_) { setResults([]); }
-      finally { setIsSearching(false); }
-    }, 350);
-    return () => clearTimeout(timer);
+      setSearchError("");
+      try {
+        setResults(await searchPlaces(query, { signal: controller.signal }));
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          setResults([]);
+          setSearchError("Recherche indisponible. Vérifiez votre connexion ou touchez la carte.");
+        }
+      } finally {
+        setIsSearching(false);
+      }
+    }, SEARCH_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [query]);
 
   const handlePickResult = (item) => {
-    const lat = parseFloat(item.lat);
-    const lng = parseFloat(item.lon);
-    const name = item.display_name?.split(",").slice(0, 3).join(",") || item.display_name;
+    const { lat, lng, name } = item;
     onSelectSearchResult({ lat, lng, name });
     setResults([]);
     setQuery(name);
@@ -189,6 +192,9 @@ export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfir
                   }}
                 />
                 <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", fontSize: 18, opacity: 0.6 }}>🔍</span>
+                {searchError && (
+                  <div role="alert" style={{ marginTop: 8, fontSize: 12, color: "#FCA5A5" }}>{searchError}</div>
+                )}
                 {isSearching && (
                   <span style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", fontSize: 14, color: "#8B5CF6", animation: "spin 1s linear infinite" }}>
                     ⟳
@@ -220,10 +226,12 @@ export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfir
                   overflowY: "auto"
                 }}>
                   {results.map((item, idx) => (
-                    <div
-                      key={idx}
+                    <button
+                      type="button"
+                      key={`${item.lat},${item.lng},${idx}`}
                       onClick={() => handlePickResult(item)}
                       style={{
+                        width: "100%", textAlign: "left", background: "transparent", border: "none",
                         padding: "12px 16px",
                         borderBottom: idx < results.length - 1 ? "1px solid rgba(255,255,255,0.06)" : "none",
                         color: "white",
@@ -248,9 +256,9 @@ export default function RDVPickerBar({ tempPoint, onSelectSearchResult, onConfir
                         📍
                       </div>
                       <div style={{ overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
-                        {item.display_name}
+                        {item.displayName}
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}

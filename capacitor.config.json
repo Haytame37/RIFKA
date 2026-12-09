@@ -1,0 +1,18 @@
+{
+  "appId": "ma.rifqa.app",
+  "appName": "RIFQA",
+  "webDir": "dist",
+  "android": {
+    "useLegacyBridge": true,
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_rifqa",
+      "iconColor": "#4F46E5"
+    }
+  }
+}

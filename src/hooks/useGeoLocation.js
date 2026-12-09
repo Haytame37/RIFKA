@@ -1,81 +1,65 @@
-import { useState, useEffect, useRef } from "react";
-
-// Rabat medina bounding box
-export const MAP_BOUNDS = {
-  lat: { min: 34.005, max: 34.045 },
-  lng: { min: -6.860, max: -6.805 },
-};
-
-export function latLngToXY(lat, lng) {
-  const x = ((lng - MAP_BOUNDS.lng.min) / (MAP_BOUNDS.lng.max - MAP_BOUNDS.lng.min)) * 100;
-  const y = ((MAP_BOUNDS.lat.max - lat) / (MAP_BOUNDS.lat.max - MAP_BOUNDS.lat.min)) * 100;
-  return {
-    x: Math.max(2, Math.min(98, parseFloat(x.toFixed(2)))),
-    y: Math.max(2, Math.min(98, parseFloat(y.toFixed(2)))),
-  };
-}
-
-export function xyToLatLng(x, y) {
-  return {
-    lat: MAP_BOUNDS.lat.max - (y / 100) * (MAP_BOUNDS.lat.max - MAP_BOUNDS.lat.min),
-    lng: MAP_BOUNDS.lng.min + (x / 100) * (MAP_BOUNDS.lng.max - MAP_BOUNDS.lng.min),
-  };
-}
-
-export function haversineKm(lat1, lng1, lat2, lng2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-export function bearingDeg(lat1, lng1, lat2, lng2) {
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const y = Math.sin(dLng) * Math.cos((lat2 * Math.PI) / 180);
-  const x =
-    Math.cos((lat1 * Math.PI) / 180) * Math.sin((lat2 * Math.PI) / 180) -
-    Math.sin((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.cos(dLng);
-  return (Math.atan2(y, x) * 180) / Math.PI;
-}
+import { useState, useEffect } from "react";
+import { isNative } from "../lib/platform.js";
 
 /**
- * Returns { lat, lng, x, y, accuracy, status }
- * status: 'waiting' | 'live' | 'denied' | 'unavailable'
+ * Live device position.
+ * Returns { lat, lng, accuracy, status } where
+ * status is 'waiting' | 'live' | 'denied' | 'unavailable'.
+ *
+ * In the browser this uses navigator.geolocation (foreground only). In the Android
+ * app it uses the background-location watcher, which keeps sharing when the app is
+ * closed or the screen is locked. `enabled: false` waits (e.g. for the user's
+ * consent, or while sharing is paused) without asking for any permission.
  */
-export function useGeoLocation() {
-  const [geo, setGeo] = useState({ lat: null, lng: null, x: 50, y: 50, accuracy: null, status: "waiting" });
-  const watchId = useRef(null);
+export function useGeoLocation({ enabled = true, highAccuracy = true, retry = 0 } = {}) {
+  const [geo, setGeo] = useState({ lat: null, lng: null, accuracy: null, status: "waiting" });
 
   useEffect(() => {
-    if (!("geolocation" in navigator)) {
-      setGeo((g) => ({ ...g, status: "unavailable" }));
-      return;
+    if (!enabled) return undefined;
+
+    if (isNative) {
+      let cancelled = false;
+      let service = null;
+      import("../native/locationService.js").then((mod) => {
+        if (cancelled) return;
+        service = mod;
+        mod.startSharing({
+          onLocation: ({ lat, lng, accuracy }) => setGeo({ lat, lng, accuracy, status: "live" }),
+          onError: (err) => {
+            console.warn("GPS error:", err);
+            setGeo((g) => ({ ...g, status: err?.code === "NOT_AUTHORIZED" ? "denied" : "unavailable" }));
+          },
+        });
+      });
+      return () => {
+        cancelled = true;
+        service?.stopSharing();
+      };
     }
 
-    watchId.current = navigator.geolocation.watchPosition(
+    if (!("geolocation" in navigator)) {
+      setGeo((g) => ({ ...g, status: "unavailable" }));
+      return undefined;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-        const { x, y } = latLngToXY(lat, lng);
-        setGeo({ lat, lng, x, y, accuracy: Math.round(accuracy), status: "live" });
+        setGeo({ lat, lng, accuracy: Math.round(accuracy), status: "live" });
       },
       (err) => {
+        // A timeout (code 3) is transient: the watch keeps running, so keep the last fix.
+        if (err.code === 3) return;
         console.warn("GPS error:", err.message);
         setGeo((g) => ({ ...g, status: err.code === 1 ? "denied" : "unavailable" }));
       },
-      { enableHighAccuracy: false, timeout: 5000, maximumAge: 0 }
+      // Pedestrian navigation in narrow streets needs the GPS chip, not Wi-Fi/cell
+      // estimates; battery saver accepts the coarser, cheaper fix.
+      { enableHighAccuracy: highAccuracy, timeout: 20000, maximumAge: highAccuracy ? 5000 : 30000 }
     );
 
-    return () => {
-      if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    };
-  }, []);
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [enabled, highAccuracy, retry]);
 
   return geo;
 }

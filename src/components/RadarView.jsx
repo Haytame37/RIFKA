@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { haversineKm, bearingDeg } from "../hooks/useGeoLocation.js";
+import { haversineKm, bearingDeg } from "../lib/geo.js";
 
 export default function RadarView({ members }) {
   const [maxRangeMeters, setMaxRangeMeters] = useState(100);

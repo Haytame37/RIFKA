@@ -1,0 +1,33 @@
+name: Deploy
+
+# Deploys hosting + Firestore rules after CI passes on main.
+# Disabled until you set it up (so it never shows a red cross by default):
+#   1. Firebase console > Project settings > Service accounts > Generate new private key
+#   2. GitHub repo > Settings > Secrets and variables > Actions:
+#        secret   FIREBASE_SERVICE_ACCOUNT = <the JSON file content>
+#        variable FIREBASE_DEPLOY          = true
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    if: vars.FIREBASE_DEPLOY == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - run: npx firebase deploy --only hosting,firestore:rules --project rifka-demo --non-interactive

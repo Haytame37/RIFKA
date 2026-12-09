@@ -4,3 +4,11 @@ dist
 .env.local
 .DS_Store
 *.log
+.firebase/
+coverage/
+firebase-debug.log
+firestore-debug.log
+playwright-report/
+test-results/
+dist-e2e/
+blob-report/

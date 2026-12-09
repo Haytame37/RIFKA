@@ -1,93 +1,39 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import {
-  db, auth, signInAnonymously, onAuthStateChanged,
-  doc, setDoc, addDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, onSnapshot, collection, serverTimestamp,
-  query, orderBy, limit
-} from "./config/firebase.js";
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { useGeoLocation } from "./hooks/useGeoLocation.js";
+import { haversineMeters, geometricMedian } from "./lib/geo.js";
+import { requestNotificationPermission } from "./lib/notify.js";
+import { isNative } from "./lib/platform.js";
+import { GROUP_STATUS_MESSAGES } from "./lib/groupRules.js";
+import { useSession } from "./hooks/useSession.js";
+import { usePresence } from "./hooks/usePresence.js";
+import { useChat } from "./hooks/useChat.js";
+import { useRegroup } from "./hooks/useRegroup.js";
+import { useMeetingPoint } from "./hooks/useMeetingPoint.js";
+import { useWakeLock } from "./hooks/useWakeLock.js";
+import { useOnline } from "./hooks/useOnline.js";
+import { playRegroupSiren } from "./lib/sounds.js";
+import { removeMember, closeGroup, deleteMyData } from "./lib/groups.js";
+import { reverseGeocode, nearbyPlaceName } from "./lib/maps.js";
+import LocationConsent, { hasLocationConsent, saveLocationConsent } from "./components/LocationConsent.jsx";
 import MapView from "./components/MapView.jsx";
-import RadarView from "./components/RadarView.jsx";
+// The radar is only downloaded the first time it is opened
+const RadarView = lazy(() => import("./components/RadarView.jsx"));
 import MemberSheet from "./components/MemberSheet.jsx";
 import InviteModal from "./components/InviteModal.jsx";
 import RDVPickerBar from "./components/RDVPickerBar.jsx";
 import RifqaLogo from "./components/RifqaLogo.jsx";
 
-// Color palette for members
-const MEMBER_COLORS = [
-  "#6366F1", "#10B981", "#F59E0B", "#EF4444",
-  "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"
-];
-
-const LANDMARKS = [
-  { id: "oudayas",  name: "Kasbah des Oudayas",  note: "Forteresse historique au bord du Bouregreg", x: 37, y: 31 },
-  { id: "hassan",   name: "Tour Hassan",          note: "Minaret emblématique du 12ème siècle", x: 69, y: 51 },
-  { id: "chellah",  name: "Chellah",              note: "Nécropole mérinide — facile à trouver", x: 80, y: 89 },
-  { id: "consuls",  name: "Rue des Consuls",      note: "Rue principale de la médina — point de rencontre idéal", x: 49, y: 50 },
-];
-
-function getDistanceMeters(lat1, lon1, lat2, lon2) {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
-  const R = 6371000;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-            Math.sin(dLon/2) * Math.sin(dLon/2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-  return R * c;
-}
-
-function playPingSound() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // Loud 6-stage alert sequence over 3.5 seconds
-    [0, 0.4, 0.8, 1.2, 1.6, 2.0].forEach((delay, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.type = "sine";
-      const freq = idx % 2 === 0 ? 880 : 1320;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
-      gain.gain.setValueAtTime(0.8, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.35);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + 0.35);
-    });
-  } catch (_) {}
-
-  // Heavy vibration pattern for pocket awareness
-  if (navigator.vibrate) {
-    navigator.vibrate([400, 150, 400, 150, 400, 150, 600, 200, 800]);
-  }
-}
-
-function playRegroupSiren() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1].forEach((delay, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.type = "sawtooth";
-      const freq = idx % 2 === 0 ? 750 : 1100;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
-      gain.gain.setValueAtTime(0.7, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.28);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + 0.28);
-    });
-  } catch (_) {}
-
-  if (navigator.vibrate) {
-    navigator.vibrate([600, 200, 600, 200, 600, 200, 1000]);
-  }
-}
+const MAX_NAME_LENGTH = 30; // also enforced by firestore.rules
+const STRAY_DISTANCE_M = 200;
 
 function Toast({ message, onDone }) {
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  // Restart the 5 s timer whenever a new message replaces the current one
   useEffect(() => {
-    const t = setTimeout(onDone, 5000);
+    const t = setTimeout(() => onDoneRef.current(), 5000);
     return () => clearTimeout(t);
-  }, []);
+  }, [message]);
   return (
     <div style={{
       position: "fixed", top: 20, left: "50%", zIndex: 9999,
@@ -177,260 +123,75 @@ function RegroupModal({ alertData, members, onAcceptRegroup, onDismiss }) {
   );
 }
 
-export default function App({ sessionId, userName, onLeave }) {
-  const geo = useGeoLocation();
-  const myUid = useRef(null);
-  const [fbStatus, setFbStatus] = useState("connecting");
-  const [members, setMembers] = useState([]);
+export default function MainApp({ sessionId, userName: rawUserName, onLeave }) {
+  const userName = (rawUserName || "").trim().slice(0, MAX_NAME_LENGTH) || "Membre";
+  // Android app: explicit consent before background location starts (see LocationConsent)
+  // Explicit consent before any location is shared (website and app)
+  const [locationConsent, setLocationConsent] = useState(hasLocationConsent);
+  // "Pause sharing": GPS off, my position removed from the group until I resume
+  const [sharingPaused, setSharingPaused] = useState(false);
+  // Battery saver: fewer writes, coarser GPS (remembered on this device)
+  const [batterySaver, setBatterySaver] = useState(() => {
+    try { return localStorage.getItem("rifqa-battery-saver") === "1"; } catch { return false; }
+  });
+  function toggleBatterySaver() {
+    setBatterySaver((on) => {
+      try { localStorage.setItem("rifqa-battery-saver", on ? "0" : "1"); } catch { /* not persisted */ }
+      return !on;
+    });
+  }
+  const [geoRetry, setGeoRetry] = useState(0);
+  const rawGeo = useGeoLocation({ enabled: locationConsent && !sharingPaused, highAccuracy: !batterySaver, retry: geoRetry });
+  const online = useOnline();
+  const geo = sharingPaused
+    ? { lat: null, lng: null, accuracy: null, status: "paused" }
+    : locationConsent ? rawGeo : { ...rawGeo, lat: null, lng: null, status: "waiting" };
+  const { uid, uidRef: myUid, fbStatus, groupState, groupOk, isOwner, now } = useSession(sessionId);
   const [showInvite, setShowInvite] = useState(false);
-  const [regroupAlert, setRegroupAlert] = useState(null);
   const [pingToast, setPingToast] = useState(null);
-  const [meetingPoint, setMeetingPoint] = useState(null);
   const [isPickingRDV, setIsPickingRDV] = useState(false);
   const [tempRDVPoint, setTempRDVPoint] = useState(null);
   const [viewMode, setViewMode] = useState("map");
 
-  // ── Auth ────────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      if (u) { myUid.current = u.uid; setFbStatus("online"); }
-    });
-    signInAnonymously(auth).catch(() => setFbStatus("error"));
-    return unsub;
-  }, []);
-
-  // ── Browser Notifications & Unload Presence Handler ─────────────────────────
-  useEffect(() => {
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-
-    const markOffline = () => {
-      const uid = myUid.current;
-      if (uid && sessionId) {
-        setDoc(
-          doc(db, "sessions", sessionId, "members", uid),
-          { online: false, updatedAt: serverTimestamp() },
-          { merge: true }
-        ).catch(() => {});
-      }
-    };
-
-    window.addEventListener("beforeunload", markOffline);
-    window.addEventListener("pagehide", markOffline);
-
-    return () => {
-      window.removeEventListener("beforeunload", markOffline);
-      window.removeEventListener("pagehide", markOffline);
-    };
-  }, [sessionId]);
-
-  // ── Stable ref for GPS (avoid interval restarts on every GPS tick) ──────────
-  const geoRef = useRef(geo);
-  useEffect(() => { geoRef.current = geo; }, [geo]);
-
-  // ── Write my position to Firestore every 4s ──────────────────────────────────
-  useEffect(() => {
-    if (fbStatus !== "online") return;
-    const uid = myUid.current;
-    if (!uid) return;
-
-    const colorIdx = uid.charCodeAt(0) % MEMBER_COLORS.length;
-    const color = MEMBER_COLORS[colorIdx];
-
-    const writePosition = () => {
-      const g = geoRef.current;
-      setDoc(doc(db, "sessions", sessionId, "members", uid), {
-        uid, name: userName, color,
-        lat: g.lat ?? null,
-        lng: g.lng ?? null,
-        accuracy: g.accuracy ?? null,
-        gpsLive: g.status === "live",
-        online: true,
-        updatedAt: serverTimestamp(),
-      }, { merge: true }).catch(console.error);
-    };
-
-    writePosition();
-    const interval = setInterval(writePosition, 4000);
-    return () => clearInterval(interval);
-  }, [fbStatus, sessionId, userName]);
-
-  // ── Listen to members ───────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId) return;
-    const unsub = onSnapshot(
-      collection(db, "sessions", sessionId, "members"),
-      (snap) => {
-        const list = snap.docs
-          .map(docSnap => {
-            const m = docSnap.data();
-            return { ...m, id: m.uid || docSnap.id, isYou: m.uid === myUid.current };
-          });
-        setMembers(list);
-      },
-      (err) => {
-        console.error("Firestore error:", err);
-      }
-    );
-    return unsub;
-  }, [sessionId]);
-
-  // Active online members — simply filter on the Firestore online field
-  const activeMembers = useMemo(() => {
-    return members.filter(m => m.online !== false);
-  }, [members]);
-
-  const myColor = useMemo(() => {
-    const me = activeMembers.find(m => m.isYou);
-    if (me?.color) return me.color;
-    const uid = myUid.current;
-    if (!uid) return MEMBER_COLORS[0];
-    return MEMBER_COLORS[uid.charCodeAt(0) % MEMBER_COLORS.length];
-  }, [activeMembers, fbStatus]);
-
-  const lastHandledRegroupId = useRef(null);
-  const lastSeenPingId = useRef(null);
-
-  // ── Regroup listener ────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId) return;
-    const ref = doc(db, "sessions", sessionId, "meta", "regroup");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (!snap.exists()) return;
-      const d = snap.data();
-      if (d.active && d.id && d.id !== lastHandledRegroupId.current) {
-        lastHandledRegroupId.current = d.id;
-        if (d.triggeredBy !== myUid.current) {
-          setRegroupAlert(d);
-          if ("Notification" in window && Notification.permission === "granted") {
-            try {
-              new Notification("🚨 RIFQA — REGROUPEMENT URGENT", {
-                body: `${d.triggeredByName} demande le rassemblement immédiat du groupe !`,
-                requireInteraction: true,
-              });
-            } catch (_) {}
-          }
-        } else {
-          setPingToast("🚨 Demande de regroupement envoyée au groupe !");
-        }
-      }
-    });
-    return unsub;
-  }, [sessionId]);
-
-  // ── Single Group Meeting Point Listener ────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId) return;
-    const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (snap.exists() && snap.data()?.active) {
-        setMeetingPoint(snap.data());
-      } else {
-        setMeetingPoint(null);
-      }
-    });
-    return unsub;
-  }, [sessionId]);
-
-  // ── Ping listener ───────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId) return;
-    const ref = doc(db, "sessions", sessionId, "meta", "ping");
-    const unsub = onSnapshot(ref, (snap) => {
-      if (!snap.exists()) return;
-      const d = snap.data();
-      if (d.to === myUid.current && d.pingId && d.pingId !== lastSeenPingId.current) {
-        lastSeenPingId.current = d.pingId;
-        playPingSound();
-        setPingToast(`🔔 ${d.from} vous cherche !`);
-        if ("Notification" in window && Notification.permission === "granted") {
-          try {
-            new Notification("🔔 RIFQA — NOUVEAU PING", {
-              body: `${d.from} cherche à vous joindre !`,
-            });
-          } catch (_) {}
-        }
-      }
-    });
-    return unsub;
-  }, [sessionId]);
-
-  const [messages, setMessages] = useState([]);
-
-  // ── Group Chat Listener ───────────────────────────────────────────────────
-  useEffect(() => {
-    if (!sessionId) return;
-    const q = query(
-      collection(db, "sessions", sessionId, "messages"),
-      orderBy("ts", "asc"),
-      limit(100)
-    );
-    const unsub = onSnapshot(q, (snap) => {
-      const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setMessages(msgs);
-    });
-    return unsub;
-  }, [sessionId]);
-
-  const handleSendMessage = useCallback(async (text, type = "user") => {
-    if (!sessionId) return;
-    try {
-      await addDoc(collection(db, "sessions", sessionId, "messages"), {
-        text,
-        uid: myUid.current,
-        name: userName,
-        color: myColor,
-        type,
-        ts: serverTimestamp(),
-      });
-    } catch (e) {
-      console.error("Error sending message:", e);
-    }
-  }, [sessionId, userName, myColor]);
-
-  function triggerRegroup() {
-    const ref = doc(db, "sessions", sessionId, "meta", "regroup");
-    const id = Date.now();
-    setDoc(ref, {
-      id,
-      active: true,
-      triggeredBy: myUid.current,
-      triggeredByName: userName,
-      triggeredAt: serverTimestamp(),
-    }).catch(console.error);
-    handleSendMessage(`🚨 REGROUPEMENT URGENT demandé par ${userName} !`, "system");
+  // Website: the browser stops GPS when the phone locks, so keep the screen on and say so
+  const screenHeld = useWakeLock(!isNative && locationConsent);
+  const [showScreenNotice, setShowScreenNotice] = useState(() => {
+    if (isNative) return false;
+    try { return sessionStorage.getItem("rifqa-screen-notice") !== "hidden"; } catch { return true; }
+  });
+  function hideScreenNotice() {
+    setShowScreenNotice(false);
+    try { sessionStorage.setItem("rifqa-screen-notice", "hidden"); } catch { /* shown again next time */ }
   }
 
-  function sendPing(targetUid) {
-    const pingId = Date.now();
-    setDoc(doc(db, "sessions", sessionId, "meta", "ping"), {
-      pingId,
-      to: targetUid,
-      from: userName,
-      ts: Date.now()
-    }).catch(console.error);
-  }
+  const { visibleMembers, liveMembers, you, joined, myColor } = usePresence({
+    sessionId, uid, fbStatus, groupOk, userName, geo, now, mode: batterySaver ? "saver" : "normal",
+  });
+  // Live members drive the radar, stray warnings, the central point and the counter;
+  // stale/offline members stay visible, greyed, with their last update.
+  const activeMembers = liveMembers;
+
+  const { messages, sendMessage: handleSendMessage } = useChat({
+    sessionId, joined, uid, userName, color: myColor,
+  });
+
+  const { regroupAlert, dismissRegroup, triggerRegroup, sendPing } = useRegroup({
+    sessionId, joined, uid, userName, sendMessage: handleSendMessage, onToast: setPingToast,
+  });
+
+  const { meetingPoint, setMeetingPoint, clearMeetingPoint } = useMeetingPoint({
+    sessionId, joined, uid, userName,
+  });
 
   async function handleSetMeetingPoint(place) {
-    const uid = myUid.current;
-    if (!uid) return;
     try {
-      const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-      await setDoc(ref, {
-        active: true,
-        lat: place.lat,
-        lng: place.lng,
-        name: place.name ?? place.displayName ?? "Point de RDV",
-        setBy: userName,
-        setByUid: uid,
-        updatedAt: serverTimestamp(),
-      });
+      await setMeetingPoint(place);
       const ptName = place.name ?? "Point de RDV";
       setPingToast(`📍 RDV du groupe fixé à "${ptName}"`);
       handleSendMessage(`📍 Point de RDV fixé à "${ptName}" par ${userName}`, "system");
     } catch (e) {
       console.error("Error setting meeting point:", e);
+      setPingToast("⚠️ Point de RDV non enregistré. Vérifiez votre connexion et réessayez.");
     }
     setIsPickingRDV(false);
     setTempRDVPoint(null);
@@ -438,12 +199,12 @@ export default function App({ sessionId, userName, onLeave }) {
 
   async function handleClearMeetingPoint() {
     try {
-      const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-      await setDoc(ref, { active: false }, { merge: true });
+      await clearMeetingPoint();
       setPingToast("📍 Point de RDV retiré");
       handleSendMessage(`📍 Point de RDV retiré par ${userName}`, "system");
     } catch (e) {
       console.error("Error clearing meeting point:", e);
+      setPingToast("⚠️ Impossible de retirer le point de RDV. Réessayez.");
     }
   }
 
@@ -454,133 +215,40 @@ export default function App({ sessionId, userName, onLeave }) {
       return;
     }
 
-    // Compute geographic center (barycenter) minimizing total distance
-    const avgLat = validMembers.reduce((sum, m) => sum + m.lat, 0) / validMembers.length;
-    const avgLng = validMembers.reduce((sum, m) => sum + m.lng, 0) / validMembers.length;
+    // Geometric median (Weiszfeld): minimises the total straight-line distance
+    // everyone has to walk. A plain average would minimise squared distances,
+    // which gets dragged towards whoever is furthest away.
+    const { lat: avgLat, lng: avgLng } = geometricMedian(validMembers);
 
     let placeName = `📍 Point Optimal Équidistant (${validMembers.length} membre${validMembers.length > 1 ? "s" : ""})`;
-    try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${avgLat}&lon=${avgLng}&zoom=17&accept-language=fr`);
-      if (res.ok) {
-        const data = await res.json();
-        const shortName = data.display_name?.split(",").slice(0, 2).join(",");
-        if (shortName) {
-          placeName = `⚡ RDV Central Optimal (${shortName})`;
-        }
-      }
-    } catch (_) {}
+    const shortName = await reverseGeocode(avgLat, avgLng, { zoom: 17 }); // cosmetic: null on failure
+    if (shortName) placeName = `⚡ RDV Central Optimal (${shortName})`;
 
     await handleSetMeetingPoint({
       lat: avgLat,
       lng: avgLng,
       name: placeName
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSetMeetingPoint only reads refs/props
   }, [activeMembers]);
 
   const handleMapClickForRDV = useCallback(async ({ lat, lng }) => {
-    // Immediately set coordinates as placeholder
+    // Coordinates right away, then a human name: a named place within 50 m first
+    // (stadium, café, monument…), else the street from reverse geocoding.
     setTempRDVPoint({ lat, lng, name: `📍 ${lat.toFixed(5)}, ${lng.toFixed(5)}` });
-
-    try {
-      // ── STEP 1: Overpass API — finds the exact named POI at the clicked spot ──
-      // Searches within 40m for: sports fields, amenities, buildings, leisure, tourism
-      const overpassQuery = `
-        [out:json][timeout:6];
-        (
-          way["name"]["sport"](around:50,${lat},${lng});
-          way["name"]["leisure"](around:50,${lat},${lng});
-          way["name"]["amenity"](around:50,${lat},${lng});
-          way["name"]["building"](around:50,${lat},${lng});
-          way["name"]["tourism"](around:50,${lat},${lng});
-          way["name"]["historic"](around:50,${lat},${lng});
-          node["name"]["amenity"](around:50,${lat},${lng});
-          node["name"]["sport"](around:50,${lat},${lng});
-          node["name"]["leisure"](around:50,${lat},${lng});
-        );
-        out center 1;
-      `;
-
-      let bestName = null;
-
-      const ovRes = await fetch("https://overpass-api.de/api/interpreter", {
-        method: "POST",
-        body: `data=${encodeURIComponent(overpassQuery)}`,
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      });
-
-      if (ovRes.ok) {
-        const ovData = await ovRes.json();
-        if (ovData.elements?.length > 0) {
-          // Priority: sport > leisure > amenity > building > generic name
-          const sorted = ovData.elements.sort((a, b) => {
-            const priority = (el) => {
-              if (el.tags?.sport) return 0;
-              if (el.tags?.leisure) return 1;
-              if (el.tags?.amenity) return 2;
-              if (el.tags?.building) return 3;
-              return 4;
-            };
-            return priority(a) - priority(b);
-          });
-          const el = sorted[0];
-          const rawName = el.tags?.["name:fr"] || el.tags?.name;
-          if (rawName) {
-            bestName = rawName;
-          }
-        }
-      }
-
-      // ── STEP 2: Fallback — Nominatim reverse geocoding ──
-      if (!bestName) {
-        const nomRes = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&namedetails=1&accept-language=fr`
-        );
-        if (nomRes.ok) {
-          const data = await nomRes.json();
-          const addr = data.address || {};
-          // Prefer named POI over street names
-          const poi = data.name
-            || addr.amenity || addr.leisure || addr.sport
-            || addr.building || addr.tourism || addr.historic
-            || addr.university || addr.school || addr.college;
-          const isRoad = data.type === "road" || data.type === "residential"
-            || data.type === "secondary" || data.category === "highway";
-
-          if (poi && !isRoad) {
-            const area = addr.suburb || addr.neighbourhood || addr.road;
-            bestName = area && !poi.includes(area) ? `${poi}, ${area}` : poi;
-          } else {
-            // Last resort: first 2 parts of display_name
-            bestName = data.display_name?.split(",").slice(0, 2).join(",") || data.display_name;
-          }
-        }
-      }
-
-      if (bestName) {
-        setTempRDVPoint({ lat, lng, name: bestName });
-      }
-    } catch (_) {
-      // Keep the coordinate fallback already set above
-    }
+    const name = (await nearbyPlaceName(lat, lng)) || (await reverseGeocode(lat, lng));
+    if (name) setTempRDVPoint((p) => (p && p.lat === lat && p.lng === lng ? { lat, lng, name } : p));
   }, []);
 
-  function clearMeetingPoint() {
-    const ref = doc(db, "sessions", sessionId, "meta", "meetingPoint");
-    setDoc(ref, { cleared: true, lat: null, lng: null }).catch(console.error);
-    setMeetingPoint(null);
-  }
-
-  const you = activeMembers.find(m => m.isYou);
-  const strayMembers = activeMembers.filter(m => {
-    if (m.isYou || !m.lat || !m.lng || !you || !you.lat) return false;
-    const dist = getDistanceMeters(you.lat, you.lng, m.lat, m.lng);
-    return dist > 200; // Stray if > 200m away
-  });
-  const strayMemberIds = new Set(strayMembers.map(m => m.id));
+  const strayMembers = useMemo(() => activeMembers.filter(m => {
+    if (m.isYou || m.lat == null || m.lng == null || you?.lat == null) return false;
+    return haversineMeters(you.lat, you.lng, m.lat, m.lng) > STRAY_DISTANCE_M;
+  }), [activeMembers, you]);
+  const strayMemberIds = useMemo(() => new Set(strayMembers.map(m => m.id)), [strayMembers]);
 
   async function handleAcceptRegroup(alertSender) {
-    setRegroupAlert(null);
-    if (alertSender && alertSender.lat && alertSender.lng) {
+    dismissRegroup();
+    if (alertSender?.lat != null && alertSender?.lng != null) {
       await handleSetMeetingPoint({
         lat: alertSender.lat,
         lng: alertSender.lng,
@@ -589,19 +257,166 @@ export default function App({ sessionId, userName, onLeave }) {
     }
   }
 
-  const handleExplicitLeave = () => {
-    if (myUid.current && sessionId) {
-      setDoc(
-        doc(db, "sessions", sessionId, "members", myUid.current),
-        { online: false, updatedAt: serverTimestamp() },
-        { merge: true }
-      ).catch(() => {});
+  // Leaving deletes my position: the privacy promise is "removed when you leave".
+  // (Closing the tab only marks me offline, so a reload can resume the session.)
+  // "Quitter": stop sharing and delete my data from the group (my position and my
+  // messages). If the network is down, leave anyway: the 24 h TTL erases the rest.
+  const [leaving, setLeaving] = useState(false);
+  const handleExplicitLeave = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    const uidNow = myUid.current;
+    if (uidNow && sessionId) {
+      try {
+        await Promise.race([
+          deleteMyData(sessionId, uidNow),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 8000)),
+        ]);
+      } catch (err) {
+        console.warn("Could not delete my data now:", err);
+        try {
+          sessionStorage.setItem("rifqa-leave-notice", "Vos données n'ont pas pu être supprimées maintenant (hors ligne) : elles seront effacées automatiquement sous 24 h.");
+        } catch { /* nothing more we can do */ }
+      }
     }
     onLeave();
   };
 
+  // ── Owner actions ───────────────────────────────────────────────────────────
+  async function handleRemoveMember(member) {
+    try {
+      await removeMember(sessionId, member.uid || member.id);
+      setPingToast(`${member.name} a été retiré du groupe`);
+      handleSendMessage(`🚫 ${member.name} a été retiré du groupe par ${userName}`, "system");
+    } catch (err) {
+      console.error("Remove member failed:", err);
+      setPingToast("⚠️ Impossible de retirer ce membre. Vérifiez votre connexion.");
+    }
+  }
+
+  async function handleCloseGroup() {
+    try {
+      await closeGroup(sessionId);
+      onLeave();
+    } catch (err) {
+      console.error("Close group failed:", err);
+      setPingToast("⚠️ Impossible de fermer le groupe. Vérifiez votre connexion.");
+    }
+  }
+
+  async function handleAcceptLocation() {
+    saveLocationConsent();
+    // Asked here, right after a tap (browsers ignore prompts without a user gesture).
+    // Android 13+ also needs it for the permanent "sharing" notification.
+    await requestNotificationPermission();
+    setLocationConsent(true); // starts the watcher, which asks for the location permission
+  }
+
+  async function openLocationSettings() {
+    const { openAppSettings } = await import("./native/locationService.js");
+    openAppSettings();
+  }
+
+  // Missing, closed, expired group, or removed from it: explain and go back
+  if (groupState !== "ok" && groupState !== "loading") {
+    return (
+      <div role="alert" style={{
+        width: "100vw", height: "100vh", display: "flex", flexDirection: "column", alignItems: "center",
+        justifyContent: "center", gap: 18, padding: 24, textAlign: "center", background: "var(--bg)", color: "var(--text)",
+      }}>
+        <RifqaLogo size={34} layout="horizontal" />
+        <div style={{ fontSize: 16, fontWeight: 700, maxWidth: 360, lineHeight: 1.5 }}>
+          {GROUP_STATUS_MESSAGES[groupState]}
+        </div>
+        <button onClick={onLeave} style={{
+          padding: "14px 24px", borderRadius: 14, border: "none", background: "var(--accent)",
+          color: "#fff", fontWeight: 800, fontSize: 15, cursor: "pointer",
+        }}>
+          Retour à l'accueil
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div style={{ width: "100vw", height: "100vh", position: "relative", overflow: "hidden" }}>
+      {!locationConsent && (
+        <LocationConsent onAccept={handleAcceptLocation} onDecline={handleExplicitLeave} />
+      )}
+
+      {/* Offline: Firestore keeps writes and sends them when the network is back */}
+      {(!online || fbStatus === "error") && (
+        <div role="alert" style={{
+          position: "absolute", top: 58, left: 0, right: 0, zIndex: 770,
+          background: "#B45309", color: "#fff", padding: "8px 14px", fontSize: 12, fontWeight: 700,
+          textAlign: "center",
+        }}>
+          {fbStatus === "error"
+            ? "Connexion au serveur impossible. Vérifiez votre réseau, puis rouvrez RIFQA."
+            : "Hors ligne : votre position et vos messages partiront dès le retour du réseau. Les autres membres peuvent sembler figés."}
+        </div>
+      )}
+
+      {/* Website: location refused in the browser */}
+      {!isNative && locationConsent && geo.status === "denied" && (
+        <div role="alert" style={{
+          position: "absolute", top: 64, left: 12, right: 12, zIndex: 760,
+          background: "var(--surface)", border: "1px solid var(--danger)", borderRadius: 16,
+          padding: "12px 14px", display: "flex", alignItems: "center", gap: 10, color: "var(--text)",
+          fontSize: 13, boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        }}>
+          <span style={{ flex: 1 }}>
+            <strong>Localisation bloquée</strong> : votre groupe ne vous voit pas. Touchez le cadenas 🔒 dans la barre
+            d'adresse › Autorisations › Position › Autoriser, puis Réessayer.
+          </span>
+          <button onClick={() => setGeoRetry((n) => n + 1)} style={{
+            border: "none", borderRadius: 10, padding: "8px 12px", background: "var(--accent)",
+            color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
+          }}>
+            Réessayer
+          </button>
+        </div>
+      )}
+
+      {/* Android: location refused in system settings */}
+      {isNative && geo.status === "denied" && (
+        <div role="alert" style={{
+          position: "absolute", top: 64, left: 12, right: 12, zIndex: 760,
+          background: "var(--surface)", border: "1px solid var(--danger)", borderRadius: 16,
+          padding: "12px 14px", display: "flex", alignItems: "center", gap: 10, color: "var(--text)",
+          fontSize: 13, boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        }}>
+          <span style={{ flex: 1 }}>
+            La localisation est désactivée pour RIFQA : votre groupe ne vous voit pas.
+          </span>
+          <button onClick={openLocationSettings} style={{
+            border: "none", borderRadius: 10, padding: "8px 12px", background: "var(--accent)",
+            color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
+          }}>
+            Réglages
+          </button>
+        </div>
+      )}
+
+      {/* Website only: sharing stops when the phone locks */}
+      {showScreenNotice && locationConsent && !isPickingRDV && (
+        <div role="status" style={{
+          position: "absolute", top: strayMembers.length > 0 ? 112 : 64, left: 12, right: 12, zIndex: 740,
+          background: "var(--surface)", border: "1px solid var(--accent2)", borderRadius: 14,
+          padding: "10px 12px", display: "flex", alignItems: "center", gap: 10, color: "var(--text)",
+          fontSize: 12, lineHeight: 1.4, boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+        }}>
+          <span aria-hidden="true" style={{ fontSize: 18 }}>🔆</span>
+          <span style={{ flex: 1 }}>
+            <strong>Gardez l'écran allumé</strong> : sur le site, le partage de position s'arrête quand le téléphone se verrouille.
+            {screenHeld ? " L'écran reste allumé tant que RIFQA est ouvert." : ""} L'app Android, elle, continue écran verrouillé.
+          </span>
+          <button onClick={hideScreenNotice} aria-label="Masquer ce message" style={{
+            background: "transparent", border: "none", color: "var(--text-dim)", fontSize: 18, cursor: "pointer", padding: 4,
+          }}>✕</button>
+        </div>
+      )}
+
       {/* Toast / Banners */}
       {pingToast && <Toast message={pingToast} onDone={() => setPingToast(null)} />}
       
@@ -609,9 +424,9 @@ export default function App({ sessionId, userName, onLeave }) {
       {regroupAlert && (
         <RegroupModal
           alertData={regroupAlert}
-          members={activeMembers}
+          members={visibleMembers}
           onAcceptRegroup={handleAcceptRegroup}
-          onDismiss={() => setRegroupAlert(null)}
+          onDismiss={dismissRegroup}
         />
       )}
 
@@ -636,7 +451,7 @@ export default function App({ sessionId, userName, onLeave }) {
           </svg>
           <div style={{ fontSize: 12, fontWeight: 700 }}>
             {strayMembers.length === 1 ? (
-              <span><strong>{strayMembers[0].name}</strong> s'est éloigné(e) du groupe ({Math.round(getDistanceMeters(you.lat, you.lng, strayMembers[0].lat, strayMembers[0].lng))}m)</span>
+              <span><strong>{strayMembers[0].name}</strong> s'est éloigné(e) du groupe ({Math.round(haversineMeters(you.lat, you.lng, strayMembers[0].lat, strayMembers[0].lng))}m)</span>
             ) : (
               <span>{strayMembers.length} membres sont éloignés du groupe (&gt;200m)</span>
             )}
@@ -652,9 +467,8 @@ export default function App({ sessionId, userName, onLeave }) {
         zIndex: viewMode === "map" ? 1 : 0,
       }}>
         <MapView
-          members={activeMembers}
+          members={visibleMembers}
           meetingPoint={meetingPoint}
-          myUid={myUid.current}
           isPickingRDV={isPickingRDV}
           tempRDVPoint={tempRDVPoint}
           strayMemberIds={strayMemberIds}
@@ -668,7 +482,11 @@ export default function App({ sessionId, userName, onLeave }) {
         pointerEvents: viewMode === "radar" ? "auto" : "none",
         zIndex: viewMode === "radar" ? 1 : 0,
       }}>
-        <RadarView members={activeMembers} />
+        {viewMode === "radar" && (
+          <Suspense fallback={null}>
+            <RadarView members={activeMembers} />
+          </Suspense>
+        )}
       </div>
 
       {/* Top bar (floating) */}
@@ -693,10 +511,12 @@ export default function App({ sessionId, userName, onLeave }) {
             }}>
               <div style={{
                 width: 6, height: 6, borderRadius: "50%",
-                background: fbStatus === "online" ? "var(--success)" : "var(--accent2)",
+                background: fbStatus === "online" ? "var(--success)" : fbStatus === "error" ? "var(--danger)" : "var(--accent2)",
                 boxShadow: fbStatus === "online" ? "0 0 6px var(--success)" : "none"
               }} />
-              {fbStatus === "online" ? `${activeMembers.length} en direct` : "Connexion…"}
+              {fbStatus === "online"
+                ? `${activeMembers.length} en direct`
+                : fbStatus === "error" ? "Hors ligne" : "Connexion…"}
             </div>
           </div>
 
@@ -734,15 +554,25 @@ export default function App({ sessionId, userName, onLeave }) {
       {/* Member Sheet (bottom drawer) */}
       {!isPickingRDV && (
         <MemberSheet
-          members={activeMembers}
+          members={visibleMembers}
+          now={now}
+          batterySaver={batterySaver}
+          onToggleBatterySaver={toggleBatterySaver}
           you={you}
           geoStatus={geo.status}
+          sharingPaused={sharingPaused}
+          onToggleSharing={() => setSharingPaused((p) => !p)}
+          leaving={leaving}
           geoAccuracy={geo.accuracy}
           sessionId={sessionId}
           meetingPoint={meetingPoint}
           myUid={myUid.current}
-          onPing={sendPing}
-          onRegroup={triggerRegroup}
+          onPing={async (targetUid) => {
+            if (!(await sendPing(targetUid))) setPingToast("⚠️ Ping non envoyé. Vérifiez votre connexion.");
+          }}
+          onRegroup={async () => {
+            if (!(await triggerRegroup())) setPingToast("⚠️ Alerte non envoyée. Vérifiez votre connexion et réessayez.");
+          }}
           onInvite={() => setShowInvite(true)}
           onSetMeetingPoint={() => setIsPickingRDV(true)}
           onComputeOptimalPoint={handleComputeOptimalBarycenter}
@@ -752,6 +582,9 @@ export default function App({ sessionId, userName, onLeave }) {
           onSendMessage={handleSendMessage}
           userName={userName}
           userColor={myColor}
+          isOwner={isOwner}
+          onRemoveMember={handleRemoveMember}
+          onCloseGroup={handleCloseGroup}
         />
       )}
 

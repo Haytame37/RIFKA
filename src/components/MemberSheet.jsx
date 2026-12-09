@@ -1,13 +1,8 @@
-import { useState } from "react";
-import { haversineKm, bearingDeg } from "../hooks/useGeoLocation.js";
-import GroupChat from "./GroupChat.jsx";
-
-const COLORS = ["#6366F1", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899", "#14B8A6", "#F97316"];
-
-function distLabel(m) {
-  if (!m.lat) return { text: "Localisation en attente…", color: "var(--text-faint)" };
-  return { text: "GPS en direct", color: "var(--success)" };
-}
+import { useState, lazy, Suspense } from "react";
+import { haversineKm } from "../lib/geo.js";
+import { lastSeenLabel } from "../lib/presence.js";
+// The chat is only downloaded the first time its tab is opened
+const GroupChat = lazy(() => import("./GroupChat.jsx"));
 
 function distBetween(you, m) {
   if (!you?.lat || !m.lat) return null;
@@ -78,13 +73,27 @@ function ActionBtn({ icon, label, onClick, primary, danger, accent }) {
 export default function MemberSheet({
   members, you, geoStatus, geoAccuracy, onPing, onRegroup, onInvite,
   meetingPoint, myUid, onSetMeetingPoint, onComputeOptimalPoint, onClearMeetingPoint, sessionId, onLeave,
-  messages = [], onSendMessage, userName, userColor
+  messages = [], onSendMessage, userName, userColor,
+  isOwner = false, onRemoveMember, onCloseGroup,
+  now = Date.now(), batterySaver = false, onToggleBatterySaver,
+  sharingPaused = false, onToggleSharing, leaving = false,
 }) {
+  const liveCount = members.filter((m) => m.status !== "stale" && m.status !== "offline").length;
   const [open, setOpen] = useState(true);
   const [activeTab, setActiveTab] = useState("members"); // "members" | "chat"
   const [pinging, setPinging] = useState({});
+  // Destructive owner actions need a second tap ("Confirmer ?") instead of a browser dialog
+  const [confirming, setConfirming] = useState(null); // "close" | member id | null
 
-  const others = members.filter(m => !m.isYou);
+  function confirmThen(key, action) {
+    if (confirming === key) {
+      setConfirming(null);
+      action();
+    } else {
+      setConfirming(key);
+      setTimeout(() => setConfirming((c) => (c === key ? null : c)), 4000);
+    }
+  }
 
   function handlePing(m) {
     setPinging(p => ({ ...p, [m.id]: true }));
@@ -134,7 +143,7 @@ export default function MemberSheet({
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
               </svg>
-              Membres ({members.length})
+              Membres ({liveCount})
             </button>
             <button
               onClick={() => { setActiveTab("chat"); if (!open) setOpen(true); }}
@@ -191,6 +200,7 @@ export default function MemberSheet({
 
       {open && activeTab === "chat" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <Suspense fallback={<div style={{ padding: 20, fontSize: 13, color: "var(--text-dim)" }}>Chargement du chat…</div>}>
           <GroupChat
             sessionId={sessionId}
             myUid={myUid}
@@ -200,6 +210,7 @@ export default function MemberSheet({
             messages={messages}
             onSendMessage={onSendMessage}
           />
+          </Suspense>
         </div>
       )}
 
@@ -211,7 +222,22 @@ export default function MemberSheet({
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>} label="+ RDV" onClick={onSetMeetingPoint} accent />
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>} label="RDV Central" onClick={onComputeOptimalPoint} accent />
             <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>} label="REGROUP" onClick={onRegroup} danger />
-            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>} label="Quitter" onClick={onLeave} />
+            {onToggleSharing && (
+              <ActionBtn
+                icon={<span aria-hidden="true" style={{ fontSize: 13 }}>{sharingPaused ? "▶" : "⏸"}</span>}
+                label={sharingPaused ? "Reprendre le partage" : "Mettre en pause le partage"}
+                onClick={onToggleSharing}
+              />
+            )}
+            <ActionBtn icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>} label={leaving ? "Suppression…" : "Quitter et effacer mes données"} onClick={onLeave} />
+            {isOwner && onCloseGroup && (
+              <ActionBtn
+                icon={<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>}
+                label={confirming === "close" ? "Confirmer ?" : "Fermer le groupe"}
+                onClick={() => confirmThen("close", onCloseGroup)}
+                danger
+              />
+            )}
           </div>
 
           {/* 📍 Active Group RDV Status Card */}
@@ -272,17 +298,27 @@ export default function MemberSheet({
 
           {/* Members list */}
           <div style={{ padding: "0 20px" }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
-              Membres ({members.length})
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                Membres ({liveCount} en direct{members.length > liveCount ? ` · ${members.length - liveCount} hors ligne` : ""})
+              </div>
+              {onToggleBatterySaver && (
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-dim)", cursor: "pointer" }}>
+                  <input type="checkbox" checked={batterySaver} onChange={onToggleBatterySaver} />
+                  Économie de batterie
+                </label>
+              )}
             </div>
             {members.map((m) => {
               const dist = distBetween(you, m);
               const isPinging = pinging[m.id];
+              const away = m.status === "stale" || m.status === "offline";
               return (
                 <div key={m.id} style={{
                   display: "flex", alignItems: "center", gap: 12,
                   padding: "8px 0",
                   borderBottom: "1px solid var(--border)",
+                  opacity: away ? 0.55 : 1,
                 }}>
                   <Avatar name={m.name} color={m.color} isYou={m.isYou} />
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -295,10 +331,27 @@ export default function MemberSheet({
                     </div>
                     <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 1 }}>
                       {m.isYou
-                        ? (geoStatus === "live" ? `GPS en direct · ±${geoAccuracy}m` : "Obtention GPS…")
-                        : (dist ? `À ${dist}` : "Position en attente…")}
+                        ? (geoStatus === "live" ? `GPS en direct · ±${geoAccuracy}m` : geoStatus === "paused" ? "Partage en pause" : "Obtention GPS…")
+                        : away
+                          ? `${m.status === "offline" ? "Hors ligne" : "Pas de signal"} · vu ${lastSeenLabel(m.lastSeen, now)}${dist ? ` · dernière position à ${dist}` : ""}`
+                          : m.paused ? "Partage en pause"
+                          : (dist ? `À ${dist}` : "Position en attente…")}
                     </div>
                   </div>
+                  {!m.isYou && isOwner && onRemoveMember && (
+                    <button
+                      onClick={() => confirmThen(m.id, () => onRemoveMember(m))}
+                      aria-label={`Retirer ${m.name} du groupe`}
+                      style={{
+                        padding: "5px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, flexShrink: 0,
+                        background: confirming === m.id ? "#DC2626" : "transparent",
+                        border: "1px solid rgba(239,68,68,0.45)",
+                        color: confirming === m.id ? "#fff" : "var(--danger)",
+                      }}
+                    >
+                      {confirming === m.id ? "Confirmer ?" : "Retirer"}
+                    </button>
+                  )}
                   {!m.isYou && (
                     <button
                       onClick={() => handlePing(m)}

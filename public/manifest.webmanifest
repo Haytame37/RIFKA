@@ -1,0 +1,17 @@
+{
+  "name": "RIFQA — رفقاء · Companions",
+  "short_name": "RIFQA",
+  "description": "Navigation de groupe en temps réel : voyez vos compagnons, fixez un point de RDV et regroupez-vous en un geste.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0A0F",
+  "theme_color": "#4F46E5",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

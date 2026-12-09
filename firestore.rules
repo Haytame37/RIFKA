@@ -1,8 +1,191 @@
 rules_version = '2';
+
+// RIFQA security model
+// --------------------
+// * Everything is denied unless a rule below allows it.
+// * Every user is signed in (email account or anonymous guest).
+// * A group is the document sessions/{sid}: ownerUid, createdAt, expiresAt (24 h),
+//   closed, removed[]. Its id has 10 random characters (src/lib/session.js), so it
+//   cannot be guessed; the invite link or QR code is the key.
+// * Joining = writing your own members/{uid} document, allowed only while the group
+//   is open (exists, not closed, not expired) and you were not removed from it.
+// * Only members can read a group's positions, chat and alerts. Nobody can list
+//   groups or query across them.
+// * Each user writes only their own data, and every write is validated.
+// * The owner can remove a member, and close the group (deleting all its data).
+// Tested in tests/firestore.rules.test.js against the Firestore emulator.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if true;
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function groupPath(sid) {
+      return /databases/$(database)/documents/sessions/$(sid);
+    }
+
+    function isMember(sid) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/sessions/$(sid)/members/$(request.auth.uid));
+    }
+
+    function isOwner(sid) {
+      return signedIn() && exists(groupPath(sid)) && get(groupPath(sid)).data.ownerUid == request.auth.uid;
+    }
+
+    // Open = exists, not closed, not expired, and the caller was not removed.
+    function groupOpenFor(sid, uid) {
+      let g = get(groupPath(sid)).data;
+      return exists(groupPath(sid))
+        && g.closed == false
+        && request.time < g.expiresAt
+        && !(uid in g.removed);
+    }
+
+    function validSessionId(sid) {
+      return sid.matches('^[a-z0-9-]{4,64}$');
+    }
+
+    function shortString(v, maxLen) {
+      return v is string && v.size() > 0 && v.size() <= maxLen;
+    }
+
+    function validName(v) {
+      return shortString(v, 30);
+    }
+
+    function validColor(v) {
+      return v is string && v.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function latOrNull(v) {
+      return v == null || (v is number && v >= -90 && v <= 90);
+    }
+
+    function lngOrNull(v) {
+      return v == null || (v is number && v >= -180 && v <= 180);
+    }
+
+    // TTL field: the Firestore TTL policy deletes the document once this passes.
+    // Capped at 48 h so nobody can keep their data around longer than promised.
+    function validExpiry(v) {
+      return v is timestamp && v <= request.time + duration.value(48, 'h');
+    }
+
+    function optionalExpiry(d) {
+      return !('expiresAt' in d) || validExpiry(d.expiresAt);
+    }
+
+    match /sessions/{sid} {
+      // Any signed-in user may read ONE group document (needed to check an invite
+      // code before joining); listing groups is impossible.
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && validSessionId(sid)
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt', 'expiresAt', 'closed', 'removed'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(25, 'h')
+        && request.resource.data.closed == false
+        && request.resource.data.removed == [];
+
+      // The owner can only add removed members and close the group.
+      allow update: if isOwner(sid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removed', 'closed'])
+        && request.resource.data.removed is list
+        && request.resource.data.removed.hasAll(resource.data.removed)
+        && request.resource.data.closed is bool
+        && (resource.data.closed == false || request.resource.data.closed == true);
+
+      allow delete: if false; // removed by the TTL policy on expiresAt
+
+      match /members/{uid} {
+        function validMember(d, memberUid) {
+          return d.keys().hasOnly(['uid', 'name', 'color', 'lat', 'lng', 'accuracy', 'gpsLive', 'online', 'paused', 'saver', 'updatedAt', 'expiresAt'])
+            && d.uid == memberUid
+            && validName(d.name)
+            && validColor(d.color)
+            && latOrNull(d.lat)
+            && lngOrNull(d.lng)
+            && (!('accuracy' in d) || d.accuracy == null || (d.accuracy is number && d.accuracy >= 0))
+            && (!('gpsLive' in d) || d.gpsLive is bool)
+            && d.online is bool
+            && (!('saver' in d) || d.saver is bool)
+            && (!('paused' in d) || d.paused is bool)
+            && d.updatedAt == request.time
+            && optionalExpiry(d);
+        }
+
+        allow get: if signedIn() && (request.auth.uid == uid || isMember(sid));
+        allow list: if isMember(sid);
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && validSessionId(sid)
+          && groupOpenFor(sid, uid)
+          && validMember(request.resource.data, uid);
+        allow delete: if signedIn() && (request.auth.uid == uid || isOwner(sid));
+      }
+
+      match /meta/{kind} {
+        function validMeta(metaKind, d) {
+          return (metaKind == 'regroup'
+                    && d.keys().hasOnly(['id', 'active', 'triggeredBy', 'triggeredByName', 'triggeredAt', 'expiresAt'])
+                    && d.id is int && d.active is bool
+                    && d.triggeredBy == request.auth.uid
+                    && validName(d.triggeredByName)
+                    && d.triggeredAt == request.time)
+            || (metaKind == 'meetingPoint'
+                    && d.keys().hasOnly(['active', 'lat', 'lng', 'name', 'setBy', 'setByUid', 'updatedAt', 'expiresAt'])
+                    && (d.active == false
+                        || (d.active == true
+                            && d.lat is number && latOrNull(d.lat)
+                            && d.lng is number && lngOrNull(d.lng)
+                            && shortString(d.name, 200)
+                            && validName(d.setBy)
+                            && d.setByUid == request.auth.uid
+                            && d.updatedAt == request.time)))
+            || (metaKind == 'ping'
+                    && d.keys().hasOnly(['pingId', 'to', 'from', 'fromUid', 'ts', 'expiresAt'])
+                    && d.pingId is int
+                    && d.to is string
+                    && exists(/databases/$(database)/documents/sessions/$(sid)/members/$(d.to))
+                    && validName(d.from)
+                    && d.fromUid == request.auth.uid
+                    && d.ts is int);
+        }
+
+        allow read: if isMember(sid);
+        allow create, update: if isMember(sid)
+          && groupOpenFor(sid, request.auth.uid)
+          && kind in ['regroup', 'meetingPoint', 'ping']
+          && validMeta(kind, request.resource.data)
+          && optionalExpiry(request.resource.data);
+        allow delete: if isOwner(sid);
+      }
+
+      match /messages/{messageId} {
+        allow read: if isMember(sid);
+        allow create: if isMember(sid)
+          && groupOpenFor(sid, request.auth.uid)
+          && request.resource.data.keys().hasOnly(['text', 'uid', 'name', 'color', 'type', 'ts', 'expiresAt'])
+          && request.resource.data.uid == request.auth.uid
+          && shortString(request.resource.data.text, 500)
+          && validName(request.resource.data.name)
+          && validColor(request.resource.data.color)
+          && request.resource.data.type in ['user', 'system']
+          && request.resource.data.ts == request.time
+          && optionalExpiry(request.resource.data);
+        // Messages cannot be edited. Authors delete their own ("leave and delete my
+        // data"); the owner deletes them all when closing the group.
+        allow update: if false;
+        allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner(sid));
+      }
     }
   }
 }
